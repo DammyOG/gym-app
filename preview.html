@@ -9,6 +9,7 @@ const P = new URLSearchParams(location.search), sha = P.get('sha'), scene = P.ge
 if (P.get('h')) document.body.style.setProperty('--h', P.get('h') + 'px');
 const DARK = ':root:root{--bg: #0b0c0e; --bg-blur: rgb(11 12 14 / .78); --s1: #15171a; --s2: #1d2024; --s3: #2a2e33; --line: rgb(255 255 255 / .07); --line-2: rgb(255 255 255 / .12); --text: #f3f4f5; --text-2: #a4a9b0; --text-3: #6c727a; --accent: #d6ff3b; --accent-ink: #0b0c0e; --accent-text: #d6ff3b; --accent-soft: rgb(214 255 59 / .12); --accent-line: #d6ff3b; --glow: rgb(214 255 59 / .10); --rest: #6ad3ff; --rest-soft: rgb(106 211 255 / .14); --danger: #ff6b5e; --danger-soft: rgb(255 107 94 / .12); --shadow: 0 1px 0 rgb(255 255 255 / .04) inset; --shadow-up: 0 -8px 30px rgb(0 0 0 / .45); --r-s: 12px; --r: 18px; --r-l: 24px; --pad: 18px; --font: -apple-system, BlinkMacSystemFont, SF Pro Text, system-ui, Segoe UI, Roboto, Helvetica Neue, sans-serif; --round: ui-rounded, SF Pro Rounded, -apple-system, BlinkMacSystemFont, system-ui, sans-serif; --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.3, 1.5, .5, 1); color-scheme: dark}';
 document.getElementById('f').addEventListener('load', e => {
+  if (P.get('scroll')) setTimeout(() => e.target.contentWindow.scrollTo(0, +P.get('scroll')), 1500);
   if (P.get('theme') !== 'dark') return;
   const st = e.target.contentDocument.createElement('style'); st.textContent = DARK; e.target.contentDocument.head.append(st);
 });
