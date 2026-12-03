@@ -603,7 +603,15 @@ function watchMore() {
   moreObs?.disconnect();
   const m = document.getElementById('more');
   if (!m || !('IntersectionObserver' in window)) return;
-  moreObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { shown += PAGE; regrid() } }, { rootMargin: '600px' });
+  moreObs = new IntersectionObserver(es => {
+    if (!es.some(e => e.isIntersecting)) return;
+    // Append the next batch in place rather than rebuilding the cards already on screen.
+    const list = results(), from = shown;
+    shown += PAGE;
+    m.insertAdjacentHTML('beforebegin', list.slice(from, shown).map(card).join(''));
+    if (list.length <= shown) m.remove(); else return;
+    moreObs.disconnect();
+  }, { rootMargin: '600px' });
   moreObs.observe(m);
 }
 
@@ -916,7 +924,15 @@ const act = {
     const id = b.dataset.id, k = picked.indexOf(id);
     if (k >= 0) picked.splice(k, 1); else picked.push(id);
     if (b.dataset.close) sheet.close();
-    regrid();
+    // Repaint only the cards whose selection or number changed, so the grid never jumps.
+    document.querySelectorAll('#grid .card-hit[data-act="toggle"]').forEach(h => {
+      const i = picked.indexOf(h.dataset.id), on = i >= 0, wrap = h.parentElement, pic = h.querySelector('.card-pic');
+      wrap.classList.toggle('on', on); h.setAttribute('aria-pressed', on);
+      let badge = pic.querySelector('.badge');
+      if (!on) { badge?.remove(); return }
+      if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; pic.append(badge) }
+      badge.textContent = i + 1;
+    });
     document.getElementById('pickbar').innerHTML = pickBar();
   },
   'add-picked'() { addEx(picked.map(find).filter(Boolean)) },
