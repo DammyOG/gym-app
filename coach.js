@@ -65,8 +65,9 @@ function startWeight(e, profile) {
   return roundW(k, t[size] * (LEVEL[profile?.exp] || 1));
 }
 
-// The newest feedback in a logged exercise: 'easy', 'ok' or 'hard', or undefined.
-const feelOf = x => [...(x?.sets || [])].reverse().find(s => s.f)?.f;
+// The newest feedback on a set at weight w: 'easy', 'ok' or 'hard', or undefined.
+// A rating on a lighter set is left out: you already moved past that weight in the session.
+const feelOf = (x, w) => [...(x?.sets || [])].reverse().find(s => s.f && (w == null || (s.w || 0) === w))?.f;
 const heaviest = x => Math.max(0, ...(x?.sets || []).map(s => s.w || 0));
 
 /**
@@ -90,7 +91,7 @@ function suggest(x, e, past = [], profile) {
     return { w, r: rangeTxt, dir: 'start', why: 'A light first guess. Rate your first set and Rep adjusts the rest.' };
   }
 
-  const W = heaviest(last), feel = feelOf(last);
+  const W = heaviest(last), feel = feelOf(last, W);
   const atW = last.sets.filter(s => (s.w || 0) === W);
   const want = x.t?.s || atW.length;
   const minR = Math.min(...atW.map(s => s.r || 0)), bestR = Math.max(...atW.map(s => s.r || 0));

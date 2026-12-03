@@ -47,6 +47,10 @@ assert.strictEqual(s.dir, 'up'); assert.strictEqual(s.w, 140);
 s = suggest(bench, E(bench.id), [fb(135, 'easy', 12, 12, 12)]);
 assert.strictEqual(s.w, 145); // easy and topped out: two steps
 
+// A rating on a lighter warm-up set doesn't count once you moved up.
+s = suggest(bench, E(bench.id), [{ sets: [{ w: 125, r: 10, f: 'easy' }, { w: 135, r: 10 }] }]);
+assert.strictEqual(s.dir, 'same'); assert.strictEqual(s.w, 135);
+
 // Two sessions under the range at the same weight: back off 10%.
 s = suggest(bench, E(bench.id), [sets(200, 6, 5, 5), sets(200, 7, 6, 5)]);
 assert.strictEqual(s.dir, 'down'); assert.strictEqual(s.w, 180);
