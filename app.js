@@ -116,6 +116,11 @@ const setCount = w => w.ex.reduce((n, x) => n + x.sets.length, 0);
 const volume = w => w.ex.reduce((n, x) => n + (unit(x) === 'reps' ? x.sets.reduce((m, s) => m + (s.w || 0) * (s.r || 0), 0) : 0), 0);
 const fmtNum = n => (n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : n.toLocaleString());
 const lastTime = id => db.workouts.find(w => w.ex.some(x => x.id === id))?.ex.find(x => x.id === id);
+// Every earlier time you did an exercise, newest first, and what the coach suggests for it (see coach.js).
+const pastOf = id => db.workouts.flatMap(w => w.ex.filter(x => x.id === id));
+const tip = x => suggest(x, find(x.id), pastOf(x.id), db.profile);
+const wTxt = w => (w > 0 ? `${w} lbs` : 'Bodyweight');
+const FEEL = [['easy', 'Too easy'], ['ok', 'Just right'], ['hard', 'Too hard']];
 const pic = (p, attrs = '') => `<img src="${p.startsWith('http') ? p : IMG + p}"${p.includes('wger.de') ? '' : ' crossorigin="anonymous"'} ${attrs}>`;
 const thumb = e => e?.i?.length
   ? pic(e.i[0], 'loading="lazy" alt=""')
@@ -203,6 +208,101 @@ function weekStrip() {
     ${planN ? `<div class="meter"><i style="width:${pct * 100}%"></i></div>` : ''}
     <ol class="wdays">${cells}</ol>
   </section>`;
+}
+
+// --- muscle map ---
+// Original line-art body, front and back. Shapes are drawn for one half and mirrored;
+// each muscle carries the library's muscle name in data-m. Neutral parts (head, hands, knees, feet) use class "body".
+const MUSCLE_NAME = { abdominals: 'Abs', quadriceps: 'Quads', hamstrings: 'Hamstrings', glutes: 'Glutes', calves: 'Calves',
+  chest: 'Chest', shoulders: 'Shoulders', biceps: 'Biceps', triceps: 'Triceps', forearms: 'Forearms', lats: 'Lats',
+  'middle back': 'Upper back', 'lower back': 'Lower back', traps: 'Traps', neck: 'Neck', adductors: 'Inner thighs', abductors: 'Outer hips' };
+const FRONT_HALF = [
+  ['traps', 'M94 41Q88 47 78 50Q86 54 96 53Z'],
+  ['shoulders', 'M78 50Q64 51 60 62Q57 72 61 82Q69 74 76 68Q82 61 80 52Z'],
+  ['chest', 'M98 55L98 83Q90 89 79 86Q69 83 65 76Q68 65 79 58Q89 53 98 55Z'],
+  ['biceps', 'M60 85Q55 95 56 107Q58 115 64 115Q70 106 69 94Q67 86 60 85Z'],
+  ['forearms', 'M56 119Q50 132 50 146Q52 151 56 151Q63 138 66 121Q61 116 56 119Z'],
+  ['abdominals', 'M88.5 90h9v11h-9z'], ['abdominals', 'M88.5 103h9v11h-9z'], ['abdominals', 'M88.5 116h9v11h-9z'],
+  ['abdominals', 'M88.5 129h9v12q0 4-4 5h-1q-4-1-4-5z'],
+  ['abdominals', 'M86 92Q77 95 74 104Q72 118 77 132Q82 140 86 142Z'],
+  ['abductors', 'M75 139Q69 149 70 163L75 171Q77 155 81 147Z'],
+  ['quadriceps', 'M82 150Q74 160 73 182Q73 200 79 212Q86 215 91 207Q94 188 93 168Q91 154 82 150Z'],
+  ['adductors', 'M95 152Q99.5 160 99.5 170Q99 182 96 192Q94.5 176 94 160Z'],
+  ['calves', 'M77 226Q73 240 75 255Q79 263 84 263Q89 250 91 234Q89 225 77 226Z'],
+  ['body', 'M50 154Q46 163 50 171Q55 173 57 167Q58 159 56 154Z'],
+  ['body', 'M77 219a7 5 0 1 0 14 0a7 5 0 1 0-14 0Z'],
+  ['body', 'M78 269a7 3.5 0 1 0 14 0a7 3.5 0 1 0-14 0Z'],
+];
+const BACK_HALF = [
+  ['middle back', 'M295 76L297 104Q290 102 285 92Q284 80 289 70Z'],
+  ['traps', 'M300 36L294 38Q290 46 279 50Q291 58 296 72L300 94Z'],
+  ['shoulders', 'M278 50Q264 51 260 62Q257 72 261 82Q269 74 276 68Q282 61 280 52Z'],
+  ['lats', 'M283 60Q274 66 272 80Q273 98 283 114Q291 121 297 118L297 107Q288 104 283 94Q280 80 285 64Z'],
+  ['lower back', 'M298 121L298 143Q292 144 289 140Q289 130 292 124Z'],
+  ['triceps', 'M260 85Q254 96 256 108Q258 116 264 115Q270 104 269 93Q267 86 260 85Z'],
+  ['forearms', 'M256 119Q250 132 250 146Q252 151 256 151Q263 138 266 121Q261 116 256 119Z'],
+  ['abductors', 'M277 147Q271 157 273 169L278 174Q276 160 280 151Z'],
+  ['glutes', 'M298 146Q286 144 280 152Q276 163 282 172Q290 177 298 173Z'],
+  ['hamstrings', 'M281 177Q274 191 275 206Q280 214 288 213Q296 201 296 184Q292 175 281 177Z'],
+  ['calves', 'M278 224Q271 236 274 250Q279 260 285 258Q292 246 291 232Q288 222 278 224Z'],
+  ['body', 'M250 154Q246 163 250 171Q255 173 257 167Q258 159 256 154Z'],
+  ['body', 'M278 219a7 4 0 1 0 14 0a7 4 0 1 0-14 0Z'],
+  ['body', 'M279 268a6 3.5 0 1 0 12 0a6 3.5 0 1 0-12 0Z'],
+];
+
+// Sets per muscle in the last 7 days, the workout in progress included.
+const loadNow = () => muscleLoad([...(db.active ? [db.active] : []), ...db.workouts], find);
+// Muscles today's workout aims at: the one in progress, else today's first routine not done yet.
+function todayMuscles() {
+  const today = dayKey(Date.now()), wd = new Date().getDay();
+  const r = db.active || db.routines.find(r => r.days.includes(wd) && !db.workouts.some(w => w.name === r.name && dayKey(w.start) === today));
+  return new Set((r?.ex || []).flatMap(x => find(x.id)?.m || []));
+}
+function bodySvg(load, tgt) {
+  const cls = m => (m === 'body' ? 'body' : [levelOf(load[m]?.sets || 0), tgt.has(m) ? 'tgt' : ''].filter(Boolean).join(' '));
+  const shape = ([m, d]) => `<path d="${d}" ${m === 'body' ? 'class="body"' : `data-act="muscle" data-m="${m}" class="${cls(m)}"`}/>`;
+  const half = list => list.map(shape).join('');
+  const one = (m, d) => shape([m, d]);
+  // The back figure is drawn around x = 300 and slid left so the two sit close together.
+  return `<svg class="mm" viewBox="38 6 264 286" role="img" aria-label="Muscle map, front and back">
+    <circle class="body" cx="100" cy="21" r="14"/>${one('neck', 'M93 35h14l-1 10h-12z')}
+    ${half(FRONT_HALF)}<g transform="matrix(-1 0 0 1 200 0)">${half(FRONT_HALF)}</g>
+    <g transform="translate(-60 0)"><circle class="body" cx="300" cy="21" r="14"/>
+    ${half(BACK_HALF)}<g transform="matrix(-1 0 0 1 600 0)">${half(BACK_HALF)}</g></g>
+    <text x="100" y="288">Front</text><text x="240" y="288">Back</text>
+  </svg>`;
+}
+const cap = t => t.replace(/^./, c => c.toUpperCase());
+const nameList = ms => { const n = ms.map(m => (MUSCLE_NAME[m] || m).toLowerCase()); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0] };
+function muscleCard() {
+  if (!db.workouts.length && !db.active && !db.routines.length) return '';
+  const load = loadNow(), tgt = todayMuscles();
+  const over = Object.keys(load).filter(m => levelOf(load[m].sets) === 'over').sort((a, b) => load[b].sets - load[a].sets);
+  const idle = Object.keys(GROUPS).filter(g => GROUPS[g] && !GROUPS[g].some(m => load[m]));
+  const tired = [...tgt].filter(m => over.includes(m));
+  let note;
+  if (tired.length) note = `<p class="mm-note warn">${icon('flame')}<span>Today hits your ${nameList(tired)}, already past ${ZONE.over} sets this week. Go lighter or swap in something else.</span></p>`;
+  else if (over.length) note = `<p class="mm-note warn">${icon('flame')}<span>${cap(nameList(over.slice(0, 2)))} ${over.length > 1 ? 'are' : 'is'} past ${ZONE.over} sets this week. Give ${over.length > 1 ? 'them' : 'it'} a few lighter days.</span></p>`;
+  else if (!Object.keys(load).length) note = `<p class="mm-note">${icon('sparkle')}<span>Log a workout and the muscles you trained light up here.</span></p>`;
+  else if (idle.length && idle.length < 6) note = `<p class="mm-note">${icon('bolt')}<span>Nothing for ${nameList(idle.slice(0, 3))} yet this week.</span></p>`;
+  else note = `<p class="mm-note">${icon('check')}<span>Every area got work this week, none overdone.</span></p>`;
+  return `<section class="card mm-card">
+    <div class="week-top"><h2>Muscles</h2><span class="muted">Last 7 days</span></div>
+    ${note}
+    ${bodySvg(load, tgt)}
+    <p class="mm-read" id="mread" aria-live="polite">Tap a muscle to see its week</p>
+    <ul class="mm-key">
+      <li><i class="k0"></i>Rested</li><li><i class="k1"></i>Worked</li><li><i class="k3"></i>${ZONE.good}–${ZONE.over} sets</li><li><i class="kx"></i>Over ${ZONE.over}</li>
+      ${tgt.size ? '<li><i class="kt"></i>Today</li>' : ''}
+    </ul>
+  </section>`;
+}
+function muscleInfo(m) {
+  const o = loadNow()[m], name = MUSCLE_NAME[m] || m, lv = levelOf(o?.sets || 0);
+  if (!o) return `${name}: not trained this week`;
+  const when = dayKey(o.last) === dayKey(Date.now()) ? 'today' : `last on ${dayName(new Date(o.last).getDay())}`;
+  const verdict = lv === 'over' ? ', more than most people recover from' : lv === 'l3' ? ', right in the growth range' : `, ${Math.ceil(ZONE.good - o.sets)} more to hit the growth range`;
+  return `${name}: ${plural(o.sets, 'set')} this week, ${when}${verdict}`;
 }
 
 function chips(list) { return list.length ? `<ul class="tags">${list.map(g => `<li>${esc(g)}</li>`).join('')}</ul>` : '' }
@@ -305,6 +405,7 @@ function home() {
   ${!db.active && (db.routines.length || db.workouts.length) ? `<button class="row-card quick" data-act="start">
     <span class="tile">${icon('plus')}</span><span><b>Quick start</b><small>Empty workout, add as you go</small></span>${icon('chev', 'ic chev')}</button>` : ''}
   ${weekStrip()}
+  ${muscleCard()}
   ${stats()}
   <div class="sec-head"><h2>Routines</h2><button class="chip-btn" data-act="new-routine">${icon('plus')}New</button></div>
   ${db.routines.length
@@ -450,7 +551,8 @@ function overview() {
   <ul class="ex-list">${a.ex.map((x, j) => `<li><button class="ex-card${j === n ? ' next' : ''}${isDone(x) ? ' done' : ''}" data-act="cur" data-i="${j}">
     <span class="thumb">${thumb(find(x.id))}</span>
     <span class="ex-main"><b>${esc(x.n)}</b>
-      <small>${goal(x) ? `${x.sets.length} of ${goal(x)} sets · ${esc(x.t.r)}${unit(x) === 'reps' ? ' reps' : ''}` : x.sets.length ? plural(x.sets.length, 'set') : 'No sets yet'}</small>
+      <small>${[goal(x) ? `${x.sets.length} of ${goal(x)} sets · ${esc(x.t.r)}${unit(x) === 'reps' ? ' reps' : ''}` : x.sets.length ? plural(x.sets.length, 'set') : 'No sets yet',
+        !x.sets.length && tip(x)?.w ? `${tip(x).w} lbs` : ''].filter(Boolean).join(' · ')}</small>
       ${dots(x)}</span>
     ${isDone(x) ? `<span class="tick on" aria-label="Done">${icon('check')}</span>` : j === n ? '<span class="up-next">Next</span>' : `<span class="tick" aria-label="Not done"></span>`}
   </button></li>`).join('')}</ul>
@@ -465,7 +567,11 @@ function overview() {
 function step(x, i) {
   const a = db.active, prev = lastTime(x.id), u = unit(x), c = x.sets.length, e = find(x.id);
   const rows = goal(x) ? Math.max(goal(x), c) : c + 1, done = goal(x) && c >= goal(x);
-  const seed = x.sets.at(-1) || prev?.sets[c] || prev?.sets.at(-1) || { w: '', r: parseInt(x.t?.r) || '' };
+  // Next set's starting numbers: the last set, moved a step if you rated it; else today's suggestion.
+  const sg = u === 'reps' ? tip(x) : null, ls = x.sets.at(-1);
+  const seed = ls ? adjust(ls, ls.f, e)
+    : sg ? { w: sg.w || '', r: parseInt(sg.r) || '' }
+    : prev?.sets[c] || prev?.sets.at(-1) || { w: '', r: parseInt(x.t?.r) || '' };
   const prevTxt = j => (prev?.sets[j] ? `${lbs(prev.sets[j].w)} × ${prev.sets[j].r}` : '—');
   const n = nextEx(i), strong = done || (!goal(x) && c);
   return `
@@ -477,6 +583,7 @@ function step(x, i) {
       ${x.t ? `<p class="target">${icon('bolt')}Target ${tgt(x.t)}${u === 'reps' ? ' reps' : ''}</p>` : ''}
     </div>
   </div>
+  ${sg ? coachCard(sg) : ''}
   <div class="set-table">
     <div class="st-head"><span>Set</span><span>Last time</span><span>${u === 'reps' ? 'lbs × reps' : `lbs × ${u}`}</span><span></span></div>
     <ol>${Array.from({ length: rows }, (_, j) => {
@@ -488,11 +595,13 @@ function step(x, i) {
       if (j > c) return `<li class="st-row todo"><span class="sn">${j + 1}</span><span class="pv">${prevTxt(j)}</span><span class="val"></span><span class="tick"></span></li>`;
       return `<li class="st-row cur"><form class="log" data-i="${i}">
         <p class="log-top"><span>Set ${j + 1}${goal(x) ? ` of ${goal(x)}` : ''}</span>${prev?.sets[j] ? `<span class="muted">Last time ${prevTxt(j)}</span>` : ''}</p>
+        ${c ? feelRow(x, i) : ''}
         <div class="io">${stepper('w', seed.w, 5, 'lbs')}${stepper('r', seed.r, 1, u)}</div>
         <button class="btn primary big">${icon('check')}Log set</button>
       </form></li>`;
     }).join('')}</ol>
   </div>
+  ${done ? `<div class="card feel-card">${feelRow(x, i)}</div>` : ''}
   <div class="ex-tools">
     ${done ? `<button class="chip-btn" data-act="more" data-i="${i}">${icon('plus')}Add a set</button>` : ''}
     <button class="chip-btn danger" data-act="rm-ex" data-i="${i}">${icon('trash')}Remove</button>
@@ -502,6 +611,22 @@ function step(x, i) {
       ? `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="finish">${icon('check')}Finish workout</button>`
       : `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="cur" data-i="${n}"><span class="lbl">${strong ? 'Next' : 'Skip to'}: ${esc(a.ex[n].n)}</span>${icon('chev')}</button>`}
   </div>`;
+}
+
+function coachCard(sg, label = 'Suggested today') {
+  const ic = sg.dir === 'up' ? 'up' : sg.dir === 'down' ? 'down' : sg.dir === 'start' ? 'sparkle' : 'bolt';
+  return `<div class="coach ${sg.dir}">
+    <span class="coach-ic">${icon(ic)}</span>
+    <div><small>${label}</small>
+      <b><span class="num">${sg.w > 0 ? sg.w : 'BW'}</span>${sg.w > 0 ? '<i>lbs</i>' : ''}<i>×</i><span class="num">${esc(sg.r)}</span><i>reps</i></b>
+      <p>${esc(sg.why)}</p></div>
+  </div>`;
+}
+// "How did that set feel?" Rating moves the next set's numbers and steers next time's suggestion.
+function feelRow(x, i) {
+  const ls = x.sets.at(-1);
+  return `<div class="feel"><span>How was set ${x.sets.length}?</span><div class="seg3" role="group" aria-label="How set ${x.sets.length} felt">${FEEL.map(([v, l]) =>
+    `<button type="button" data-act="feel" data-i="${i}" data-v="${v}" aria-pressed="${ls.f === v}">${l}</button>`).join('')}</div></div>`;
 }
 
 function workout() {
@@ -752,6 +877,7 @@ function info(id) {
     ${e.m ? chips([...e.m, e.e].filter(Boolean)) : ''}
     ${best ? `<h3 class="sheet-h">Last time</h3><div class="kpis small"><div><b class="num">${lbs(best.w)}</b><small>${best.w > 0 ? 'lbs, top set' : 'bodyweight'}</small></div>
       <div><b class="num">${best.r}</b><small>${unit(last)}</small></div><div><b class="num">${last.sets.length}</b><small>sets</small></div></div>` : ''}
+    ${last && unit(last) === 'reps' && tip({ id, t: last.t }) ? coachCard(tip({ id, t: last.t }), 'Next time') : ''}
     ${progress(id)}
     ${e.s?.length ? `<h3 class="sheet-h">How to do it</h3><ol class="howto">${e.s.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
     <div class="sheet-foot">${pickFor && view === 'picker'
@@ -830,6 +956,19 @@ function settings() {
       (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>) and <a href="https://github.com/yuhonas/free-exercise-db">free-exercise-db</a>.</p>`);
 }
 
+// What changes next session, now that this one is in History: weights going up first.
+function nextTime(w) {
+  const rows = w.ex.filter(x => unit(x) === 'reps').map(x => {
+    const sg = tip(x), top = Math.max(0, ...x.sets.map(s => s.w || 0));
+    if (!sg || (sg.dir !== 'up' && sg.dir !== 'down')) return null;
+    if (top && sg.w === top) return null;
+    return { n: x.n, dir: sg.dir, txt: top ? `${top} → ${sg.w} lbs` : `${sg.r} reps` };
+  }).filter(Boolean).sort((a, b) => (a.dir === 'up' ? 0 : 1) - (b.dir === 'up' ? 0 : 1));
+  if (!rows.length) return '';
+  return `<h3 class="sheet-h">${icon('up')}Next time</h3><ul class="pr-list next">${rows.map(r =>
+    `<li class="${r.dir}"><b>${esc(r.n)}</b><span class="num">${icon(r.dir)}${r.txt}</span></li>`).join('')}</ul>`;
+}
+
 // Shown once a workout is saved: what you did, and any new bests.
 function summary(w, prs) {
   open(`<div class="win">
@@ -841,6 +980,7 @@ function summary(w, prs) {
       <div><b class="num">${setCount(w)}</b><small>sets</small></div>
       <div><b class="num">${fmtNum(volume(w))}</b><small>lbs moved</small></div>
     </div>
+    ${nextTime(w)}
     ${prs.length ? `<h3 class="sheet-h">${icon('trophy')}New bests</h3><ul class="pr-list">${prs.map(p => `<li><b>${esc(p.n)}</b><span class="num">${p.w} lbs</span></li>`).join('')}</ul>` : ''}
     <ul class="win-list">${w.ex.map(x => `<li><span>${esc(x.n)}</span><small>${plural(x.sets.length, 'set')}</small></li>`).join('')}</ul>
     <div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>
@@ -973,6 +1113,16 @@ const act = {
     db.restSec = Math.min(600, Math.max(15, (db.restSec || 90) + +b.dataset.d)); save();
     document.getElementById('restdef').textContent = mmss(db.restSec);
   },
+  feel(b) {
+    const i = +b.dataset.i, x = db.active.ex[i], ls = x.sets.at(-1), v = b.dataset.v;
+    ls.f = ls.f === v ? undefined : v;
+    if (!ls.f) delete ls.f;
+    save(); render();
+    if (!ls.f) return;
+    const nx = adjust(ls, ls.f, find(x.id)), more = !isDone(x) || !goal(x);
+    if (ls.f === 'ok') toast(more ? 'Keep it there' : 'Noted for next time');
+    else toast(more ? `Next set: ${nx.w ? `${nx.w} lbs` : `${nx.r} reps`}` : 'Noted. Next time adjusts.');
+  },
   more(b) { const x = db.active.ex[b.dataset.i]; x.more = (x.more || 0) + 1; save(); render() },
   async discard() {
     if (setCount(db.active) && !await ask('Discard this workout?', "Its sets won't be saved.", 'Discard workout')) return;
@@ -1024,10 +1174,16 @@ const act = {
     const plan = makePlan(), n = db.routines.length;
     if (n && b.dataset.mode !== 'add' && !await ask('Replace your routines?', `Your ${plural(n, 'routine')} will be swapped for this plan. Your workout history stays.`, 'Replace routines', true)) return;
     db.routines = b.dataset.mode === 'add' ? [...db.routines, ...plan] : plan;
+    db.profile = { exp: quiz.exp, equip: quiz.equip }; // sets starting weights for lifts you haven't done yet
     db.onboarded = true; delete db.quiz; quiz = null; save();
     go('home'); toast('Plan saved');
   },
   sel(b) { selDay = b.dataset.k; render() },
+  muscle(b) {
+    const m = b.dataset.m;
+    document.querySelectorAll('.mm [data-m]').forEach(p => p.classList.toggle('sel', p.dataset.m === m));
+    document.getElementById('mread').textContent = muscleInfo(m);
+  },
   async 'del-past'(b) {
     if (!await ask('Delete this workout?', "This can't be undone.", 'Delete workout')) return;
     db.workouts.splice(b.dataset.i, 1); save(); render(); toast('Workout deleted');
