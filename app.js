@@ -107,7 +107,7 @@ function clock(a) {
 const DAYS = [1, 2, 3, 4, 5, 6, 0]; // Mon first; numbers match Date.getDay()
 const dayName = d => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d];
 const longDay = d => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d];
-const daysText = days => days.length ? DAYS.filter(d => days.includes(d)).map(dayName).join(' · ') : 'No days set';
+const daysText = days => days.length ? DAYS.filter(d => days.includes(d)).map(dayName).join(', ') : 'No days set';
 const dayKey = d => new Date(d).toLocaleDateString('en-CA'); // local YYYY-MM-DD
 const monday = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x };
 const tgt = t => (t.s > 1 ? `${t.s} × ${t.r}` : t.r);
@@ -132,7 +132,7 @@ function groupsOf(ex) {
 }
 // Rough session length: about 2.5 minutes per set including rest, rounded to 5.
 const estMin = ex => Math.max(10, Math.round(ex.reduce((n, x) => n + (x.t?.s || 3), 0) * 2.5 / 5) * 5);
-const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening' };
+const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening' };
 
 const ICONS = {
   home: '<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
@@ -289,7 +289,7 @@ function routineRow(r) {
   const wd = new Date().getDay(), today = r.days.includes(wd);
   return `<li><button class="row-card" data-act="routine" data-id="${r.id}">
     <span class="tile day${today ? ' on' : ''}">${r.days.length ? dayName(DAYS.find(d => r.days.includes(d))) : esc(r.name.trim()[0] || 'R')}</span>
-    <span><b>${esc(r.name)}</b><small>${daysText(r.days)} · ${plural(r.ex.length, 'exercise')}</small></span>
+    <span><b>${esc(r.name)}</b><small>${[r.days.length > 1 || !r.days.length ? daysText(r.days) : '', plural(r.ex.length, 'exercise'), r.ex.length ? `about ${estMin(r.ex)} min` : ''].filter(Boolean).join(' · ')}</small></span>
     ${icon('chev', 'ic chev')}
   </button></li>`;
 }
@@ -450,7 +450,7 @@ function overview() {
   <ul class="ex-list">${a.ex.map((x, j) => `<li><button class="ex-card${j === n ? ' next' : ''}${isDone(x) ? ' done' : ''}" data-act="cur" data-i="${j}">
     <span class="thumb">${thumb(find(x.id))}</span>
     <span class="ex-main"><b>${esc(x.n)}</b>
-      <small>${goal(x) ? `${x.sets.length} of ${goal(x)} sets · ${esc(x.t.r)}${unit(x) === 'reps' ? ' reps' : ''}` : plural(x.sets.length, 'set')}</small>
+      <small>${goal(x) ? `${x.sets.length} of ${goal(x)} sets · ${esc(x.t.r)}${unit(x) === 'reps' ? ' reps' : ''}` : x.sets.length ? plural(x.sets.length, 'set') : 'No sets yet'}</small>
       ${dots(x)}</span>
     ${isDone(x) ? `<span class="tick on" aria-label="Done">${icon('check')}</span>` : j === n ? '<span class="up-next">Next</span>' : `<span class="tick" aria-label="Not done"></span>`}
   </button></li>`).join('')}</ul>
