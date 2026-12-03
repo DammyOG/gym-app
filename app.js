@@ -35,12 +35,50 @@ let EX = [], byId = new Map(), tab = 'All', query = '', flash = null, draft = nu
 const db = (() => { try { return JSON.parse(localStorage.getItem('rep')) } catch { return null } })()
   || { workouts: [], active: null, custom: [] };
 db.routines ||= [];
+db.custom ||= [];
+// The plan quiz never opens by itself; Home offers it, and an unfinished one resumes where it was left.
+quiz = db.quiz || null;
 let view = db.active ? 'workout' : 'home';
-if (!db.active && !db.onboarded && !db.workouts.length && !db.routines.length) { quiz = { step: 0, days: [], goals: [], focus: [], perDay: 6 }; view = 'quiz' }
+
+// iOS can lose a Home Screen app's last localStorage writes when the app is closed right after,
+// so every save is mirrored to IndexedDB, and whichever copy is newer wins at launch.
+const idb = (() => {
+  let conn;
+  const open = () => conn ||= new Promise((res, rej) => {
+    const r = indexedDB.open('rep', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  const run = (mode, fn) => open().then(d => new Promise((res, rej) => {
+    const t = d.transaction('kv', mode), req = fn(t.objectStore('kv'));
+    t.oncomplete = () => res(req.result);
+    t.onerror = t.onabort = () => rej(t.error);
+  }));
+  return { get: () => run('readonly', s => s.get('db')), put: json => run('readwrite', s => s.put(json, 'db')) };
+})();
 
 function save() {
-  try { localStorage.setItem('rep', JSON.stringify(db)) }
+  db.saved = Date.now();
+  const json = JSON.stringify(db);
+  idb.put(json).catch(() => {});
+  try { localStorage.setItem('rep', json) }
   catch { alert("Couldn't save. Storage for Rep on this phone is full.") }
+}
+
+function restore() {
+  navigator.storage?.persist?.().catch(() => {}); // asks the browser not to clear Rep's data to free space
+  idb.get().then(json => {
+    const copy = json && JSON.parse(json);
+    if (!copy) return idb.put(JSON.stringify(db)); // first launch of this version: start the mirror
+    if ((copy.saved || 0) <= (db.saved || 0)) return;
+    for (const k of Object.keys(db)) delete db[k];
+    Object.assign(db, copy);
+    db.routines ||= []; db.custom ||= [];
+    quiz = db.quiz || null;
+    try { localStorage.setItem('rep', json) } catch {}
+    if (view === 'home') { view = db.active ? 'workout' : 'home'; render() }
+  }).catch(() => {});
 }
 
 // --- helpers ---
@@ -77,12 +115,39 @@ function toast(msg) {
 }
 
 // --- views ---
+const longDay = d => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d];
+// The first routine scheduled after today, and how many days away it is.
+function nextUp() {
+  const wd = new Date().getDay();
+  for (let k = 1; k <= 7; k++) {
+    const r = db.routines.find(r => r.days.includes((wd + k) % 7));
+    if (r) return { r, k };
+  }
+  return null;
+}
+
 function home() {
-  const a = db.active, due = a ? [] : db.routines.filter(r => r.days.includes(new Date().getDay()));
+  const a = db.active, today = dayKey(Date.now());
+  const due = a ? [] : db.routines.filter(r => r.days.includes(new Date().getDay()));
+  const doneToday = r => db.workouts.some(w => w.name === r.name && dayKey(w.start) === today);
+  const todo = due.filter(r => !doneToday(r)), done = due.filter(doneToday);
+  const next = !a && !due.length ? nextUp() : null;
+  const steps = QUIZ.length + 2;
+  let top;
+  if (a) top = `<button class="go" data-act="start">Resume workout<small>${a.name ? `${esc(a.name)}, started` : 'Started'} ${time(a.start)}</small></button>`;
+  else if (todo.length || done.length) top = todo.map(r => `<button class="go" data-act="run" data-id="${r.id}">Today: ${esc(r.name)}<small>${r.ex.length} exercises</small></button>`).join('')
+    + done.map(r => `<p class="done-note"><i class="tick on" aria-hidden="true"></i>${esc(r.name)} done today</p>`).join('')
+    + `<button class="ghost" data-act="start">Start empty workout</button>`;
+  else if (next) top = `<p class="sub today-note">Nothing scheduled today.</p>
+    <button class="go" data-act="run" data-id="${next.r.id}">Next: ${esc(next.r.name)}<small>${next.k === 1 ? 'Tomorrow' : longDay((new Date().getDay() + next.k) % 7)}, ${next.r.ex.length} exercises. Tap to do it now.</small></button>
+    <button class="ghost" data-act="start">Start empty workout</button>`;
+  else top = `<button class="go" data-act="start">Start workout</button>
+    <button class="ghost setup" data-act="quiz">${db.quiz
+      ? `Finish setting up your week<small>Step ${db.quiz.step + 1} of ${steps}, picks up where you left off</small>`
+      : 'Set up your week<small>Pick your gym days and get a plan</small>'}</button>`;
   return `
   <header class="bar"><h1 class="mark">Rep</h1></header>
-  ${due.map(r => `<button class="go" data-act="run" data-id="${r.id}">Today: ${esc(r.name)}<small>${r.ex.length} exercises</small></button>`).join('')}
-  <button class="${due.length ? 'ghost' : 'go'}" data-act="start">${a ? 'Resume workout' : due.length ? 'Start empty workout' : 'Start workout'}${a ? `<small>Started ${time(a.start)}</small>` : ''}</button>
+  ${top}
   <h2 class="sec">Routines</h2>
   ${db.routines.length ? `<ul class="hist">${db.routines.map(r => `
     <li><button data-act="routine" data-id="${r.id}">
@@ -91,7 +156,7 @@ function home() {
       <span class="stat"><b>${r.ex.length}</b>exercises</span>
     </button></li>`).join('')}</ul>` : ''}
   <button class="add-ex" data-act="new-routine">+ New routine</button>
-  <button class="link" data-act="quiz">Get a recommended plan</button>
+  ${db.routines.length ? `<button class="link" data-act="quiz">${db.quiz ? 'Finish your recommended plan' : 'Get a recommended plan'}</button>` : ''}
   <p class="credits">Exercise data by <a href="https://repdb.co">RepDB (repdb.co)</a>, <a href="https://wger.de">wger.de</a>
     (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>) and <a href="https://github.com/yuhonas/free-exercise-db">free-exercise-db</a>.</p>
   ${tabbar()}`;
@@ -326,9 +391,9 @@ const makePlan = () => buildPlan({ ...quiz, days: DAYS.filter(d => quiz.days.inc
 function quizView() {
   const st = quiz.step, last = QUIZ.length + 1;
   const head = `<header class="bar">
-    <button class="txt" data-act="${st ? 'q-back' : 'q-skip'}">${st ? 'Back' : 'Skip'}</button>
+    ${st ? '<button class="txt" data-act="q-back">Back</button>' : '<span></span>'}
     <div class="ttl"><span class="prog"><i style="width:${(st + 1) / (last + 1) * 100}%"></i></span></div>
-    <span></span>
+    <button class="txt end" data-act="q-close">Close</button>
   </header>`;
   if (st === 0) {
     const n = quiz.days.length;
@@ -582,26 +647,30 @@ const act = {
     go('home'); toast('Workout saved');
   },
   nav(b) { go(b.dataset.v) },
-  quiz() { quiz = { step: 0, days: [], goals: [], focus: [], perDay: 6 }; go('quiz') },
-  'q-skip'() { db.onboarded = true; save(); quiz = null; go('home') },
-  'q-back'() { quiz.step--; go('quiz') },
-  'q-next'() { quiz.step++; go('quiz') },
+  // Every quiz answer is saved, so if iOS reloads the app mid-quiz it resumes on the same question.
+  quiz() { quiz = db.quiz ||= { step: 0, days: [], goals: [], focus: [], perDay: 6 }; save(); go('quiz') },
+  'q-close'() {
+    if (!quiz.step && !quiz.days.length) { delete db.quiz; quiz = null } // nothing answered yet: forget it
+    save(); go('home');
+  },
+  'q-back'() { quiz.step--; save(); go('quiz') },
+  'q-next'() { quiz.step++; save(); go('quiz') },
   'q-day'(b) {
     const d = +b.dataset.d;
     quiz.days = quiz.days.includes(d) ? quiz.days.filter(x => x !== d) : [...quiz.days, d];
-    render();
+    save(); render();
   },
   'q-toggle'(b) {
     const k = QUIZ[quiz.step - 1].k, v = b.dataset.v;
     quiz[k] = quiz[k].includes(v) ? quiz[k].filter(x => x !== v) : [...quiz[k], v];
-    render();
+    save(); render();
   },
-  'q-alt'(b) { quiz.alt = !!b.dataset.alt; render() },
-  'q-pick'(b) { quiz[QUIZ[quiz.step - 1].k] = b.dataset.v; quiz.step++; go('quiz') },
+  'q-alt'(b) { quiz.alt = !!b.dataset.alt; save(); render() },
+  'q-pick'(b) { quiz[QUIZ[quiz.step - 1].k] = b.dataset.v; quiz.step++; save(); go('quiz') },
   'q-use'(b) {
     const plan = makePlan();
     db.routines = b.dataset.mode === 'add' ? [...db.routines, ...plan] : plan;
-    db.onboarded = true; quiz = null; save();
+    db.onboarded = true; delete db.quiz; quiz = null; save();
     go('home'); toast('Plan saved');
   },
   sel(b) { selDay = b.dataset.k; render() },
@@ -636,7 +705,7 @@ document.addEventListener('submit', e => {
   }
 });
 
-document.addEventListener('change', e => { if (e.target.id === 'perday') quiz.perDay = +e.target.value });
+document.addEventListener('change', e => { if (e.target.id === 'perday') { quiz.perDay = +e.target.value; save() } });
 
 document.addEventListener('input', e => {
   if (e.target.id === 'rname') draft.name = e.target.value;
@@ -676,6 +745,7 @@ setInterval(() => {
 }, 1000);
 
 render();
+restore();
 // Sources merge in order; the first to claim a name keeps it, so saved free-exercise-db ids never change.
 const nameKey = n => n.toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
 function addExercises(list) {
@@ -697,4 +767,11 @@ getJSON('exercises.json').then(async d => {
   }
   if (view === 'picker') document.getElementById('grid').innerHTML = grid();
 });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  const had = navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js');
+  // A new version just took over: reload once to run it, unless that would interrupt a workout or an edit.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (had && !db.active && (view === 'home' || view === 'history') && !sheet.open) location.reload();
+  });
+}

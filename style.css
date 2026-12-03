@@ -74,6 +74,15 @@ img { display: block; }
 }
 .go + .go, .go + .ghost { margin-top: 10px; }
 .go small { font-size: 14px; font-weight: 500; font-stretch: 100%; opacity: .65; }
+.go + .done-note, .done-note + .ghost { margin-top: 10px; }
+.txt.end { justify-self: end; }
+
+/* home: today first */
+.today-note { margin-bottom: 10px; }
+.done-note { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 20px; border-radius: var(--r); background: var(--raise); font-weight: 700; }
+.done-note + .done-note { margin-top: 10px; }
+.ghost.setup { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; height: auto; min-height: 76px; padding: 14px 20px; color: var(--lime); font-size: 20px; text-align: left; }
+.ghost.setup small { color: var(--mute); font-size: 14px; font-weight: 500; }
 
 /* home */
 .sec { margin: 36px 0 4px; color: var(--mute); font-size: 14px; font-weight: 600; }
