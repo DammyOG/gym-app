@@ -288,7 +288,7 @@ function stats() {
 function routineRow(r) {
   const wd = new Date().getDay(), today = r.days.includes(wd);
   return `<li><button class="row-card" data-act="routine" data-id="${r.id}">
-    <span class="tile${today ? ' on' : ''}">${esc(r.name.trim()[0] || 'R')}</span>
+    <span class="tile day${today ? ' on' : ''}">${r.days.length ? dayName(DAYS.find(d => r.days.includes(d))) : esc(r.name.trim()[0] || 'R')}</span>
     <span><b>${esc(r.name)}</b><small>${daysText(r.days)} · ${plural(r.ex.length, 'exercise')}</small></span>
     ${icon('chev', 'ic chev')}
   </button></li>`;
@@ -309,7 +309,7 @@ function home() {
   <div class="sec-head"><h2>Routines</h2><button class="chip-btn" data-act="new-routine">${icon('plus')}New</button></div>
   ${db.routines.length
     ? `<ul class="list">${db.routines.map(routineRow).join('')}</ul>
-       <button class="row-card subtle" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.quiz ? 'Finish your recommended plan' : 'Get a recommended plan'}</b><small>Built from your days, goals and equipment</small></span>${icon('chev', 'ic chev')}</button>`
+       <button class="row-card subtle" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.quiz ? 'Finish your recommended plan' : 'Get a recommended plan'}</b><small>From your days and goals</small></span>${icon('chev', 'ic chev')}</button>`
     : `<div class="empty-card"><p>Routines are workouts you repeat, like Push or Leg day. Make your own, or let Rep plan them.</p>
        <button class="btn secondary" data-act="new-routine">${icon('plus')}Create a routine</button></div>`}
   ${!db.active && !db.routines.length && !db.workouts.length ? `<button class="btn quiet" data-act="start">Or start an empty workout</button>` : ''}
@@ -418,8 +418,7 @@ function restDock() {
   const a = db.active, left = restLeft(), total = a.restTotal || left || 1;
   return `<div class="rest-dock" role="timer" aria-label="Rest timer">
     <div class="ring"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="26"/>
-      <circle id="restring" class="fg" cx="30" cy="30" r="26" stroke-dasharray="${RING}" stroke-dashoffset="${RING * (1 - left / total)}"/></svg>
-      ${icon('timer')}</div>
+      <circle id="restring" class="fg" cx="30" cy="30" r="26" stroke-dasharray="${RING}" stroke-dashoffset="${RING * (1 - left / total)}"/></svg></div>
     <div class="rest-txt"><small>Rest</small><b id="rest" class="num">${mmss(left)}</b></div>
     <div class="rest-btns">
       <button data-act="rest" data-d="-15" aria-label="15 seconds less">−15</button>
@@ -459,7 +458,7 @@ function overview() {
   <div class="foot-bar">${a.rest ? restDock() : ''}
     ${n < 0
       ? `<button class="btn primary big" data-act="finish">${icon('check')}Finish workout</button>`
-      : `<button class="btn primary big" data-act="cur" data-i="${n}">${icon('play')}${setCount(a) ? 'Continue' : 'Start'} with ${esc(a.ex[n].n)}</button>`}
+      : `<button class="btn primary big" data-act="cur" data-i="${n}">${icon('play')}<span class="lbl">${setCount(a) ? 'Continue' : 'Start'} with ${esc(a.ex[n].n)}</span></button>`}
   </div>`;
 }
 
@@ -501,7 +500,7 @@ function step(x, i) {
   <div class="foot-bar">${a.rest ? restDock() : ''}
     ${n < 0
       ? `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="finish">${icon('check')}Finish workout</button>`
-      : `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="cur" data-i="${n}">${strong ? 'Next' : 'Skip to'}: ${esc(a.ex[n].n)}${icon('chev')}</button>`}
+      : `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="cur" data-i="${n}"><span class="lbl">${strong ? 'Next' : 'Skip to'}: ${esc(a.ex[n].n)}</span>${icon('chev')}</button>`}
   </div>`;
 }
 
