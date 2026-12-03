@@ -263,12 +263,13 @@ function bodySvg(load, tgt) {
   const shape = ([m, d]) => `<path d="${d}" ${m === 'body' ? 'class="body"' : `data-act="muscle" data-m="${m}" class="${cls(m)}"`}/>`;
   const half = list => list.map(shape).join('');
   const one = (m, d) => shape([m, d]);
-  return `<svg class="mm" viewBox="40 6 320 286" role="img" aria-label="Muscle map, front and back">
+  // The back figure is drawn around x = 300 and slid left so the two sit close together.
+  return `<svg class="mm" viewBox="38 6 264 286" role="img" aria-label="Muscle map, front and back">
     <circle class="body" cx="100" cy="21" r="14"/>${one('neck', 'M93 35h14l-1 10h-12z')}
     ${half(FRONT_HALF)}<g transform="matrix(-1 0 0 1 200 0)">${half(FRONT_HALF)}</g>
-    <circle class="body" cx="300" cy="21" r="14"/>
-    ${half(BACK_HALF)}<g transform="matrix(-1 0 0 1 600 0)">${half(BACK_HALF)}</g>
-    <text x="100" y="288">Front</text><text x="300" y="288">Back</text>
+    <g transform="translate(-60 0)"><circle class="body" cx="300" cy="21" r="14"/>
+    ${half(BACK_HALF)}<g transform="matrix(-1 0 0 1 600 0)">${half(BACK_HALF)}</g></g>
+    <text x="100" y="288">Front</text><text x="240" y="288">Back</text>
   </svg>`;
 }
 const nameList = ms => { const n = ms.map(m => MUSCLE_NAME[m] || m); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0] };
