@@ -309,7 +309,7 @@ function home() {
   <div class="sec-head"><h2>Routines</h2><button class="chip-btn" data-act="new-routine">${icon('plus')}New</button></div>
   ${db.routines.length
     ? `<ul class="list">${db.routines.map(routineRow).join('')}</ul>
-       <button class="row-card subtle" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.quiz ? 'Finish your recommended plan' : 'Build a new plan'}</b><small>From your days and goals</small></span>${icon('chev', 'ic chev')}</button>`
+       <button class="row-card subtle" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.quiz ? 'Finish your recommended plan' : 'Build a new plan'}</b><small>From your days, goals and equipment</small></span>${icon('chev', 'ic chev')}</button>`
     : `<div class="empty-card"><p>Routines are workouts you repeat, like Push or Leg day. Make your own, or let Rep plan them.</p>
        <button class="btn secondary" data-act="new-routine">${icon('plus')}Create a routine</button></div>`}
   ${!db.active && !db.routines.length && !db.workouts.length ? `<button class="btn quiet" data-act="start">Or start an empty workout</button>` : ''}

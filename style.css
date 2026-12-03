@@ -416,10 +416,10 @@ a { color: inherit; }
 .rex-main { min-width: 0; }
 .rex-main b { display: block; font-size: 15.5px; font-weight: 650; line-height: 1.25; }
 .rex-main small { display: block; margin-top: 2px; color: var(--text-2); font-size: 13.5px; }
-.rex-tools { display: flex; gap: 6px; }
-.tg { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--text-2); font-size: 13px; }
-.tg input { width: 54px; height: 34px; border: 0; border-radius: 10px; background: var(--s2); color: var(--text); font-family: var(--round); font-size: 16px; font-weight: 650; text-align: center; }
-.tg input[data-f=r] { width: 70px; }
+.rex-tools { display: flex; flex-direction: column; gap: 6px; }
+.tg { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--text-2); font-size: 13px; white-space: nowrap; }
+.tg input { width: 46px; height: 34px; border: 0; border-radius: 10px; background: var(--s2); color: var(--text); font-family: var(--round); font-size: 16px; font-weight: 650; text-align: center; }
+.tg input[data-f=r] { width: 66px; }
 .tg input:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--accent-line); }
 [data-view=routine] .btn.danger { margin-top: 24px; }
 
