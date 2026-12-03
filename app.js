@@ -272,7 +272,8 @@ function bodySvg(load, tgt) {
     <text x="100" y="288">Front</text><text x="240" y="288">Back</text>
   </svg>`;
 }
-const nameList = ms => { const n = ms.map(m => MUSCLE_NAME[m] || m); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0] };
+const cap = t => t.replace(/^./, c => c.toUpperCase());
+const nameList = ms => { const n = ms.map(m => (MUSCLE_NAME[m] || m).toLowerCase()); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0] };
 function muscleCard() {
   if (!db.workouts.length && !db.active && !db.routines.length) return '';
   const load = loadNow(), tgt = todayMuscles();
@@ -280,10 +281,10 @@ function muscleCard() {
   const idle = Object.keys(GROUPS).filter(g => GROUPS[g] && !GROUPS[g].some(m => load[m]));
   const tired = [...tgt].filter(m => over.includes(m));
   let note;
-  if (tired.length) note = `<p class="mm-note warn">${icon('flame')}<span>Today hits ${nameList(tired)}, already past ${ZONE.over} sets this week. Go lighter or swap in something else.</span></p>`;
-  else if (over.length) note = `<p class="mm-note warn">${icon('flame')}<span>${nameList(over.slice(0, 2))} ${over.length > 1 ? 'are' : 'is'} past ${ZONE.over} sets this week. Give ${over.length > 1 ? 'them' : 'it'} a few lighter days.</span></p>`;
+  if (tired.length) note = `<p class="mm-note warn">${icon('flame')}<span>Today hits your ${nameList(tired)}, already past ${ZONE.over} sets this week. Go lighter or swap in something else.</span></p>`;
+  else if (over.length) note = `<p class="mm-note warn">${icon('flame')}<span>${cap(nameList(over.slice(0, 2)))} ${over.length > 1 ? 'are' : 'is'} past ${ZONE.over} sets this week. Give ${over.length > 1 ? 'them' : 'it'} a few lighter days.</span></p>`;
   else if (!Object.keys(load).length) note = `<p class="mm-note">${icon('sparkle')}<span>Log a workout and the muscles you trained light up here.</span></p>`;
-  else if (idle.length && idle.length < 6) note = `<p class="mm-note">${icon('bolt')}<span>Nothing for ${nameList(idle.map(g => g.toLowerCase()).slice(0, 3)).replace(/^./, c => c.toUpperCase())} yet this week.</span></p>`;
+  else if (idle.length && idle.length < 6) note = `<p class="mm-note">${icon('bolt')}<span>Nothing for ${nameList(idle.slice(0, 3))} yet this week.</span></p>`;
   else note = `<p class="mm-note">${icon('check')}<span>Every area got work this week, none overdone.</span></p>`;
   return `<section class="card mm-card">
     <div class="week-top"><h2>Muscles</h2><span class="muted">Last 7 days</span></div>
