@@ -615,3 +615,53 @@ body:has(#sheet[open]) { overflow: hidden; }
   .media img { position: static; }
   .media .b { animation: none; opacity: 1; }
 }
+
+/* --- Coach: suggested weight and set rating --- */
+.coach { display: grid; grid-template-columns: 36px 1fr; gap: 12px; align-items: start; margin-top: 16px; padding: 14px; border-radius: var(--r); background: var(--s1); box-shadow: var(--shadow); }
+.coach-ic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-text); }
+.coach-ic .ic { width: 19px; height: 19px; stroke-width: 2.4; }
+.coach.down .coach-ic { background: var(--rest-soft); color: var(--rest); }
+.coach small { display: block; color: var(--text-2); font-size: 12.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; }
+.coach b { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin-top: 2px; font-size: 24px; font-weight: 750; line-height: 1.15; }
+.coach b i { color: var(--text-2); font-size: 14px; font-style: normal; font-weight: 600; }
+.coach b i + .num { margin-left: 0; }
+.coach p { margin-top: 4px; color: var(--text-2); font-size: 14px; line-height: 1.35; }
+.sheet-in .coach { margin-top: 14px; background: var(--s2); box-shadow: none; }
+.feel { display: grid; gap: 8px; margin-top: 12px; }
+.feel > span { color: var(--text-2); font-size: 12.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; }
+.seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--s2); }
+.seg3 button { min-height: 40px; padding: 6px 4px; border-radius: 11px; color: var(--text-2); font-size: 14px; font-weight: 650; transition: background .2s var(--ease), color .2s var(--ease); }
+.seg3 button:active { scale: .97; }
+.seg3 [aria-pressed=true] { background: var(--s1); color: var(--text); box-shadow: 0 1px 4px rgb(0 0 0 / .2); }
+.seg3 [data-v=easy][aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+.seg3 [data-v=hard][aria-pressed=true] { background: var(--danger); color: #fff; }
+.feel-card { margin-top: 12px; }
+.feel-card .feel { margin-top: 0; }
+.pr-list.next .num { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pr-list.next .ic { width: 15px; height: 15px; stroke-width: 2.6; }
+.pr-list.next .down .num { color: var(--rest); }
+
+/* --- Muscle map --- */
+.mm-card { margin-top: 12px; }
+.mm-note { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; color: var(--text-2); font-size: 14.5px; line-height: 1.35; }
+.mm-note .ic { width: 17px; height: 17px; margin-top: 1px; color: var(--accent-text); }
+.mm-note.warn { color: var(--text); }
+.mm-note.warn .ic { color: var(--danger); }
+.mm { display: block; width: 100%; max-width: 400px; height: auto; margin: 10px auto 0; }
+.mm .body { fill: var(--s2); }
+.mm [data-m] { fill: var(--s3); stroke: var(--s1); stroke-width: .8; cursor: pointer; transition: fill .4s var(--ease); }
+.mm .l1 { fill: color-mix(in srgb, var(--accent-line) 32%, var(--s3)); }
+.mm .l2 { fill: color-mix(in srgb, var(--accent-line) 62%, var(--s3)); }
+.mm .l3 { fill: var(--accent-line); }
+.mm .over { fill: var(--danger); }
+.mm .tgt { stroke: var(--text); stroke-width: 1.4; stroke-dasharray: 2.5 2; }
+.mm .sel { stroke: var(--text); stroke-width: 2; stroke-dasharray: none; }
+.mm text { fill: var(--text-3); font: 650 10px var(--font); letter-spacing: .06em; text-anchor: middle; text-transform: uppercase; }
+.mm-read { min-height: 20px; margin-top: 6px; color: var(--text-2); font-size: 14px; text-align: center; }
+.mm-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 10px; padding: 0; list-style: none; color: var(--text-2); font-size: 12.5px; font-weight: 600; }
+.mm-key li { display: flex; align-items: center; gap: 6px; }
+.mm-key i { width: 10px; height: 10px; border-radius: 3px; background: var(--s3); }
+.mm-key .k1 { background: color-mix(in srgb, var(--accent-line) 45%, var(--s3)); }
+.mm-key .k3 { background: var(--accent-line); }
+.mm-key .kx { background: var(--danger); }
+.mm-key .kt { background: none; border: 1.4px dashed var(--text); }
