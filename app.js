@@ -654,7 +654,7 @@ function quizView() {
       <div><b class="num" id="perday">${quiz.perDay}</b><small>exercises</small></div>
       <button data-act="q-per" data-d="1" aria-label="More"${quiz.perDay >= 10 ? ' disabled' : ''}>${icon('plus')}</button>
     </div>
-    <p class="muted center">About ${quiz.perDay * 8} minutes a session</p>
+    <p class="muted center">About ${Math.round(quiz.perDay * 8 / 5) * 5} minutes a session</p>
     <div class="foot-bar"><button class="btn primary big" data-act="q-next">Build my plan</button></div>`;
     const on = v => (multi ? quiz[k].includes(v) : quiz[k] === v);
     return `${head}
