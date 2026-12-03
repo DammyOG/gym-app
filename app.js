@@ -303,7 +303,7 @@ function home() {
   </header>
   ${hero()}
   ${!db.active && (db.routines.length || db.workouts.length) ? `<button class="row-card quick" data-act="start">
-    <span class="tile">${icon('plus')}</span><span><b>Quick start</b><small>Empty workout, add exercises as you go</small></span>${icon('chev', 'ic chev')}</button>` : ''}
+    <span class="tile">${icon('plus')}</span><span><b>Quick start</b><small>Empty workout, add as you go</small></span>${icon('chev', 'ic chev')}</button>` : ''}
   ${weekStrip()}
   ${stats()}
   <div class="sec-head"><h2>Routines</h2><button class="chip-btn" data-act="new-routine">${icon('plus')}New</button></div>
