@@ -309,7 +309,7 @@ function home() {
   <div class="sec-head"><h2>Routines</h2><button class="chip-btn" data-act="new-routine">${icon('plus')}New</button></div>
   ${db.routines.length
     ? `<ul class="list">${db.routines.map(routineRow).join('')}</ul>
-       <button class="row-card subtle" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.quiz ? 'Finish your recommended plan' : 'Get a recommended plan'}</b><small>From your days and goals</small></span>${icon('chev', 'ic chev')}</button>`
+       <button class="row-card subtle" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.quiz ? 'Finish your recommended plan' : 'Build a new plan'}</b><small>From your days and goals</small></span>${icon('chev', 'ic chev')}</button>`
     : `<div class="empty-card"><p>Routines are workouts you repeat, like Push or Leg day. Make your own, or let Rep plan them.</p>
        <button class="btn secondary" data-act="new-routine">${icon('plus')}Create a routine</button></div>`}
   ${!db.active && !db.routines.length && !db.workouts.length ? `<button class="btn quiet" data-act="start">Or start an empty workout</button>` : ''}
@@ -750,8 +750,8 @@ function info(id) {
       : `<div class="ph">${esc((e.n || '?')[0])}</div>`}</div>
     <h2>${esc(e.n)}</h2>
     ${e.m ? chips([...e.m, e.e].filter(Boolean)) : ''}
-    ${best ? `<div class="kpis small"><div><b class="num">${lbs(best.w)}</b><small>${best.w > 0 ? 'lbs, last best' : 'bodyweight'}</small></div>
-      <div><b class="num">${best.r}</b><small>${unit(last)}</small></div><div><b class="num">${last.sets.length}</b><small>sets last time</small></div></div>` : ''}
+    ${best ? `<h3 class="sheet-h">Last time</h3><div class="kpis small"><div><b class="num">${lbs(best.w)}</b><small>${best.w > 0 ? 'lbs, top set' : 'bodyweight'}</small></div>
+      <div><b class="num">${best.r}</b><small>${unit(last)}</small></div><div><b class="num">${last.sets.length}</b><small>sets</small></div></div>` : ''}
     ${progress(id)}
     ${e.s?.length ? `<h3 class="sheet-h">How to do it</h3><ol class="howto">${e.s.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
     <div class="sheet-foot">${pickFor && view === 'picker'
@@ -1020,8 +1020,9 @@ const act = {
   'q-per'(b) { quiz.perDay = Math.min(10, Math.max(4, quiz.perDay + +b.dataset.d)); save(); render() },
   'q-alt'(b) { quiz.alt = !!b.dataset.alt; save(); render() },
   'q-pick'(b) { quiz[QUIZ[quiz.step - 1].k] = b.dataset.v; quiz.step++; save(); go('quiz') },
-  'q-use'(b) {
-    const plan = makePlan();
+  async 'q-use'(b) {
+    const plan = makePlan(), n = db.routines.length;
+    if (n && b.dataset.mode !== 'add' && !await ask('Replace your routines?', `Your ${plural(n, 'routine')} will be swapped for this plan. Your workout history stays.`, 'Replace routines', true)) return;
     db.routines = b.dataset.mode === 'add' ? [...db.routines, ...plan] : plan;
     db.onboarded = true; delete db.quiz; quiz = null; save();
     go('home'); toast('Plan saved');
