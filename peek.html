@@ -2,6 +2,7 @@
 <body style="font:15px system-ui;padding:16px;background:#111;color:#eee">
 <h1>Stand-in account</h1>
 <p><a href="test.html" style="color:#d6ff3b">Back to Rep (test)</a></p>
+<button id="as">Sign in as tester (stand-in, no form)</button>
 <button id="add">Another phone adds a workout to the account</button>
 <button id="wipe">Make this a brand-new phone (clear Rep here)</button>
 <pre id="out"></pre>
@@ -20,6 +21,14 @@ function show() {
   }
   document.getElementById('out').textContent = lines.join('\n');
 }
+document.getElementById('as').onclick = () => {
+  const u = JSON.parse(localStorage.getItem('fake-users') || '{}');
+  u['tester@example.com'] ||= { uid: 'utester', pass: 'x' };
+  localStorage.setItem('fake-users', JSON.stringify(u));
+  localStorage.setItem('fake-session', JSON.stringify({ uid: u['tester@example.com'].uid, email: 'tester@example.com' }));
+  localStorage.setItem('rep-acct', JSON.stringify({ uid: u['tester@example.com'].uid, email: 'tester@example.com', dirty: true }));
+  show();
+};
 document.getElementById('add').onclick = () => {
   const s = fs(), k = Object.keys(s).find(k => /^users\/[^/]+$/.test(k));
   if (!k) return alert('No account yet');
