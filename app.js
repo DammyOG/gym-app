@@ -43,7 +43,11 @@ db.custom ||= [];
 db.workouts ||= [];
 // The plan quiz never opens by itself; Home offers it, and an unfinished one resumes where it was left.
 // A quiz saved before the split question existed: that question comes after equipment, so later steps move one on.
-const fixQuiz = () => { if (db.quiz && !db.quiz.v) { if (db.quiz.step >= 5) db.quiz.step++; db.quiz.v = 2 } return db.quiz || null };
+const fixQuiz = () => {
+  if (db.quiz && !db.quiz.v) { if (db.quiz.step >= 5) db.quiz.step++; db.quiz.v = 2 }
+  if (db.quiz) db.quiz.step = Math.min(db.quiz.step, 7); // 7 = the finished plan
+  return db.quiz || null;
+};
 quiz = fixQuiz();
 let view = db.active ? 'workout' : 'home';
 
@@ -1410,7 +1414,7 @@ const act = {
     go(v);
   },
   // Every quiz answer is saved, so if iOS reloads the app mid-quiz it resumes on the same question.
-  quiz() { if (sheet.open) sheet.close(); quiz = db.quiz ||= { step: 0, days: [], goals: [], focus: [], perDay: 6 }; save(); go('quiz') },
+  quiz() { if (sheet.open) sheet.close(); quiz = db.quiz ||= { step: 0, days: [], goals: [], focus: [], perDay: 6, v: 2 }; save(); go('quiz') },
   'q-close'() {
     if (!quiz.step && !quiz.days.length) { delete db.quiz; quiz = null } // nothing answered yet: forget it
     save(); go('home');
