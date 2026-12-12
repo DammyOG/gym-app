@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f3f0" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rep">
+<title>Rep</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"></main>
+<dialog id="sheet"></dialog>
+<script>window.REP_FIREBASE = { apiKey: "test", projectId: "test", appId: "test" }; window.REP_FIREBASE_SDK = new URL("fake/", location.href).href;</script>
+<script src="sync.js"></script>
+<script src="cloud.js"></script>
+<script src="plan.js"></script>
+<script src="coach.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

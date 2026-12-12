@@ -1,0 +1,43 @@
+<!doctype html><meta name="viewport" content="width=device-width"><title>Peek</title>
+<body style="font:15px system-ui;padding:16px;background:#111;color:#eee">
+<h1>Stand-in account</h1>
+<p><a href="test.html" style="color:#d6ff3b">Back to Rep (test)</a></p>
+<button id="add">Another phone adds a workout to the account</button>
+<button id="wipe">Make this a brand-new phone (clear Rep here)</button>
+<pre id="out"></pre>
+<script>
+const fs = () => JSON.parse(localStorage.getItem('fake-fs') || '{}');
+function show() {
+  const s = fs(), lines = [];
+  lines.push('signed in here: ' + (JSON.parse(localStorage.getItem('rep-acct') || 'null')?.email || 'no'));
+  const phone = JSON.parse(localStorage.getItem('rep') || 'null');
+  lines.push('phone: ' + (phone ? `${phone.workouts?.length} workouts, ${phone.routines?.length} routines: ${phone.routines?.map(r => r.name).join(', ')}` : 'empty'));
+  for (const k of Object.keys(s).filter(k => /^users\/[^/]+$/.test(k))) {
+    const m = s[k], d = JSON.parse(Array.from({ length: m.n }, (_, i) => s[`${k}/parts/${i}`].d).join(''));
+    lines.push(`${k}: ${m.n} part(s), ver ${m.ver}`);
+    lines.push(`  account: ${d.workouts.length} workouts (${d.workouts.map(w => w.name || 'Workout').join(', ')}), ${d.routines.length} routines: ${d.routines.map(r => r.name).join(', ')}`);
+    lines.push(`  gone: ${JSON.stringify(d.gone || {})}`);
+  }
+  document.getElementById('out').textContent = lines.join('\n');
+}
+document.getElementById('add').onclick = () => {
+  const s = fs(), k = Object.keys(s).find(k => /^users\/[^/]+$/.test(k));
+  if (!k) return alert('No account yet');
+  const m = s[k], d = JSON.parse(Array.from({ length: m.n }, (_, i) => s[`${k}/parts/${i}`].d).join(''));
+  const start = new Date(Date.now() - 864e5).toISOString();
+  d.workouts.unshift({ start, end: new Date(Date.now() - 864e5 + 3e6).toISOString(), name: 'Legs from other phone', ex: [{ id: 'Barbell_Squat', n: 'Barbell Squat', sets: [{ w: 185, r: 5 }] }], u: Date.now() });
+  d.workouts.sort((a, b) => (a.start < b.start ? 1 : -1));
+  d.saved = Date.now();
+  const ver = 'other' + Date.now();
+  s[`${k}/parts/0`] = { d: JSON.stringify(d), ver };
+  for (let i = 1; i < m.n; i++) delete s[`${k}/parts/${i}`];
+  s[k] = { ...m, n: 1, ver, saved: d.saved };
+  localStorage.setItem('fake-fs', JSON.stringify(s)); show();
+};
+document.getElementById('wipe').onclick = async () => {
+  localStorage.removeItem('rep'); localStorage.removeItem('rep-acct'); localStorage.removeItem('fake-session');
+  await new Promise(r => { const q = indexedDB.deleteDatabase('rep'); q.onsuccess = q.onerror = q.onblocked = r });
+  show();
+};
+show();
+</script>
