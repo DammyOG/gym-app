@@ -559,12 +559,14 @@ function overview() {
   if (!a.ex.length) return `<div class="empty-card center">${icon('library', 'ic big')}<p>Add your first exercise to start logging sets.</p>
     <button class="btn primary" data-act="pick">${icon('plus')}Add exercises</button></div>`;
   return `
+  ${locBar(a)}
   ${setCount(a) ? '' : startNote(a)}
   <ul class="ex-list">${a.ex.map((x, j) => `<li class="${x.sets.length ? '' : 'can-swap'}"><button class="ex-card${j === n ? ' next' : ''}${isDone(x) ? ' done' : ''}" data-act="cur" data-i="${j}">
     <span class="thumb">${thumb(find(x.id))}</span>
     <span class="ex-main"><b>${esc(x.n)}</b>
       <small>${[goal(x) ? `${x.sets.length} of ${goal(x)} sets · ${esc(x.t.r)}${unit(x) === 'reps' ? ' reps' : ''}` : x.sets.length ? plural(x.sets.length, 'set') : 'No sets yet',
         !x.sets.length && tip(x)?.w ? `${tip(x).w} lbs` : ''].filter(Boolean).join(' · ')}</small>
+      ${x.was ? `<small class="was">${icon('swap')}Instead of ${esc(x.was)}</small>` : ''}
       ${dots(x)}</span>
     ${isDone(x) ? `<span class="tick on" aria-label="Done">${icon('check')}</span>` : j === n ? '<span class="up-next">Next</span>' : `<span class="tick" aria-label="Not done"></span>`}
   </button>${x.sets.length ? '' : `<button class="swap-btn${gearNote(x.id) || x.off ? ' warn' : ''}" data-act="swap" data-i="${j}" aria-label="Swap ${esc(x.n)}">${icon('swap')}</button>`}</li>`).join('')}</ul>
@@ -595,7 +597,7 @@ function step(x, i) {
       ${x.t ? `<p class="target">${icon('bolt')}Target ${tgt(x.t)}${u === 'reps' ? ' reps' : ''}</p>` : ''}
     </div>
   </div>
-  ${!c && (x.off || gearNote(x.id)) ? `<div class="note-card warn">${icon('swap')}<p>${x.off ? 'You said this felt off last time.' : `${gearNote(x.id)}, which isn't in your equipment.`}</p><button class="chip-btn" data-act="swap" data-i="${i}">${x.off ? 'Try a swap' : 'Swap it'}</button></div>` : ''}
+  ${!c && (x.off || gearNote(x.id)) ? `<div class="note-card warn">${icon('swap')}<p>${x.off ? 'You said this felt off last time.' : `${gearNote(x.id)}.`}</p><button class="chip-btn" data-act="swap" data-i="${i}">${x.off ? 'Try a swap' : 'Swap it'}</button></div>` : ''}
   ${sg ? coachCard(sg) : ''}
   <div class="set-table">
     <div class="st-head"><span>Set</span><span>Last time</span><span>${u === 'reps' ? 'lbs × reps' : `lbs × ${u}`}</span><span></span></div>
@@ -625,6 +627,16 @@ function step(x, i) {
       ? `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="finish">${icon('check')}Finish workout</button>`
       : `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="cur" data-i="${n}"><span class="lbl">${strong ? 'Next' : 'Skip to'}: ${esc(a.ex[n].n)}</span>${icon('chev')}</button>`}
   </div>`;
+}
+
+// Gym, home or quiet home for today: the routine adjusts to fit.
+function locBar(a) {
+  const loc = a.loc || defaultLoc(), n = a.ex.filter(x => x.was).length;
+  const lines = { gym: 'Your routine as planned.', home: `Fits your home equipment${n ? `, ${plural(n, 'exercise')} swapped` : ''}.`,
+    quiet: `No jumping or stomping${n ? `, ${plural(n, 'exercise')} swapped` : ''}. Set the dumbbells down gently between sets.` };
+  return `<div class="loc-bar"><nav class="seg loc" aria-label="Where are you training today?">${LOCS.map(([v, l]) =>
+    `<button data-act="loc" data-v="${v}" aria-pressed="${v === loc}">${l}</button>`).join('')}</nav>
+    <p class="loc-note">${lines[loc]}</p></div>`;
 }
 
 function coachCard(sg, label = 'Suggested today') {
@@ -681,9 +693,9 @@ function rexList(ex, editable) {
     <span class="rex-main"><b>${esc(x.n)}</b>${editable
       ? `<span class="tg"><input data-i="${i}" data-f="s" inputmode="numeric" value="${x.t?.s ?? ''}" placeholder="3" aria-label="Target sets for ${esc(x.n)}"><span>sets of</span>
          <input data-i="${i}" data-f="r" value="${esc(x.t?.r ?? '')}" placeholder="8–12" aria-label="Target reps for ${esc(x.n)}"></span>`
-      : x.t ? `<small>${tgt(x.t)}${unit(x) === 'reps' ? ' reps' : ''}${wHint(x)}</small>` : ''}${view !== 'quiz' && gearNote(x.id) ? `<small class="needs">${gearNote(x.id)}</small>` : ''}</span>
+      : x.t ? `<small>${tgt(x.t)}${unit(x) === 'reps' ? ' reps' : ''}${wHint(x)}</small>` : ''}${view !== 'quiz' && gearNote(x.id, profGear()) ? `<small class="needs">${gearNote(x.id, profGear())}</small>` : ''}</span>
     ${editable ? `<span class="rex-tools">
-      <button class="icon-btn small${gearNote(x.id) ? ' warn' : ''}" type="button" data-act="swap" data-where="routine" data-i="${i}" aria-label="Swap ${esc(x.n)}">${icon('swap')}</button>
+      <button class="icon-btn small${gearNote(x.id, profGear()) ? ' warn' : ''}" type="button" data-act="swap" data-where="routine" data-i="${i}" aria-label="Swap ${esc(x.n)}">${icon('swap')}</button>
       ${i ? `<button class="icon-btn small" type="button" data-act="mv-rex" data-i="${i}" aria-label="Move ${esc(x.n)} up">${icon('up')}</button>` : ''}
       <button class="icon-btn small" type="button" data-act="rm-rex" data-i="${i}" aria-label="Remove ${esc(x.n)}">${icon('close')}</button></span>` : ''}
   </li>`).join('')}</ul>` : `<div class="empty-card"><p>No exercises yet.</p></div>`;
@@ -888,35 +900,69 @@ function wHint(x) {
 }
 
 // Equipment: what you train with (gym, dumbbells, bodyweight) and, at home, any bench or bar.
+// kit is always what you have at home. If you train at a gym, home is dumbbells or bodyweight (profile.home).
 const equipOf = () => db.profile?.equip || 'gym', kitOf = () => db.profile?.kit || [];
+const homeGear = () => ({ equip: equipOf() !== 'gym' ? equipOf() : db.profile?.home || 'db', kit: kitOf() });
+// Where today's workout happens: the gym, home, or home with neighbors below (no jumping or stomping).
+const LOCS = [['gym', 'Gym'], ['home', 'Home'], ['quiet', 'Quiet home']];
+const gearFor = loc => (loc === 'gym' ? { equip: 'gym', kit: [] } : { ...homeGear(), quiet: loc === 'quiet' });
+const profGear = () => ({ equip: equipOf(), kit: kitOf() });
+const gearNow = () => (db.active?.loc ? gearFor(db.active.loc) : profGear());
+const defaultLoc = () => db.loc || (equipOf() === 'gym' ? 'gym' : 'home');
+const NOISY = /jump|\bhops?\b|bound|skip|plyo|burpee|slam|throw|toss|sprint|explosive|handstand/i;
+const noisy = id => { const e = find(id); return NOISY.test(`${id.replace(/_/g, ' ')} ${e?.n || ''} ${(e?.s || []).slice(0, 2).join(' ')}`) };
 const GEAR = { bench: 'a bench', incline: 'an incline bench', bar: 'a pull-up bar', dip: 'dip bars' };
-const EQUIP_OK = { gym: () => true, db: e => ['db', 'kb', 'bw'].includes(kindOf(e)), bw: e => /^(body only)?$/.test(e.e || '') };
-const canDo = (id, equip = equipOf(), kit = kitOf()) => { const e = find(id); return !e || (EQUIP_OK[equip](e) && fits(id, equip, kit, e.s)) };
-// "Needs a bench" when an exercise asks for gear you said you don't have, else ''.
-const gearNote = id => (equipOf() === 'gym' || canDo(id) ? '' : `Needs ${GEAR[needOf(id, find(id)?.s)] || 'equipment you don’t have'}`);
-// Routine exercises your equipment can't do, as [routine, index].
-const misfits = () => db.routines.flatMap(r => r.ex.map((x, i) => [r, i]).filter(([, i]) => gearNote(r.ex[i].id)));
+const EQUIP_OK = { gym: () => true, db: e => /^(dumbbell|body only)?$/.test(e.e || ''), bw: e => /^(body only)?$/.test(e.e || '') };
+// Why an exercise doesn't work with this gear ("Needs a bench", "Too loud for quiet mode"), or '' when it does.
+function gearNote(id, g = gearNow()) {
+  const e = find(id);
+  if (!e) return '';
+  if (!EQUIP_OK[g.equip](e)) return `Needs ${/barbell|e-z/.test(e.e) ? 'a barbell' : /cable/.test(e.e) ? 'a cable machine' : /machine/.test(e.e) ? 'a machine' : 'equipment you don’t have at home'}`;
+  if (!fits(id, g.equip, g.kit, e.s)) return `Needs ${GEAR[needOf(id, e.s)] || 'equipment you don’t have'}`;
+  if (g.quiet && noisy(id)) return 'Too loud for quiet mode';
+  return '';
+}
+const canDo = (id, g = gearNow()) => !gearNote(id, g);
+// Routine exercises your home equipment can't do, as [routine, index].
+const misfits = () => db.routines.flatMap(r => r.ex.map((x, i) => [r, i]).filter(([, i]) => gearNote(r.ex[i].id, profGear())));
+
+// Fit today's workout to where you are. Each exercise remembers the routine's version (p), so switching
+// back restores it. Exercises with logged sets stay as they are.
+function adapt(a, loc) {
+  a.loc = loc; db.loc = loc;
+  const g = gearFor(loc);
+  a.ex.forEach((x, i) => {
+    if (x.sets.length) return;
+    x.p ||= { id: x.id, n: x.n };
+    const inUse = new Set(a.ex.filter((_, j) => j !== i).map(y => y.id));
+    let id = x.p.id;
+    if (!canDo(id, g)) id = swapOptions({ id }, inUse, g)[0]?.id || id;
+    x.id = id; x.n = id === x.p.id ? x.p.n : find(id)?.n || id;
+    if (id === x.p.id) delete x.was; else x.was = x.p.n;
+  });
+}
 
 // Swaps: other exercises for the same job with your equipment, the ones you've done first.
 let swapAll = true;
-function swapOptions(x, inUse) {
-  const e = find(x.id), equip = equipOf(), kit = kitOf();
-  let ids = alternatives(x.id, equip, kit);
+function swapOptions(x, inUse, g = gearNow()) {
+  const e = find(x.id), known = knownCounts();
+  let ids = alternatives(x.id, g.equip, g.kit);
+  if (CARDIO.gym.includes(x.id) || CARDIO.other.includes(x.id)) ids = [...CARDIO.gym, ...CARDIO.other];
   // Not one of Rep's planned lifts: others for the same main muscle that your equipment allows.
-  if (ids.length < 3 && e?.m?.length) ids = [...ids, ...EX.filter(o => o.m?.[0] === e.m[0] && canDo(o.id, equip, kit) && !/stretch|smr/i.test(o.n)).slice(0, 8).map(o => o.id)];
-  return [...new Set(ids)].filter(id => id !== x.id && !inUse.has(id) && find(id) && canDo(id, equip, kit))
-    .map((id, k) => ({ id, k, last: lastTime(id) }))
-    .sort((a, b) => !!b.last - !!a.last || a.k - b.k).slice(0, 8);
+  if (ids.filter(id => canDo(id, g)).length < 3 && e?.m?.length) ids = [...ids, ...EX.filter(o => o.m?.[0] === e.m[0] && canDo(o.id, g) && !/stretch|smr|throw|toss|drill|stance|response|release|circles/i.test(o.n)).slice(0, 8).map(o => o.id)];
+  return [...new Set(ids)].filter(id => id !== x.id && !inUse.has(id) && find(id) && canDo(id, g))
+    .map((id, k) => ({ id, k, last: lastTime(id), n: known[id] || 0 }))
+    .sort((a, b) => b.n - a.n || a.k - b.k).slice(0, 8);
 }
 // where: 'active' (today's workout) or 'routine' (the routine you're editing).
 function swapSheet(i, where = 'active') {
   const list0 = where === 'routine' ? draft.ex : db.active.ex, x = list0[i];
   const r = where === 'active' && db.active.rid && db.routines.find(r => r.id === db.active.rid);
-  const list = swapOptions(x, new Set(list0.map(y => y.id))), need = gearNote(x.id);
+  const g = where === 'routine' ? profGear() : gearNow(), list = swapOptions(x, new Set(list0.map(y => y.id)), g), need = gearNote(x.id, g);
   swapAll = true;
   open(`<p class="eyebrow">Swap exercise</p>
     <h2>${esc(x.n)}</h2>
-    <p class="muted">${need ? `${need}, which isn't in your equipment. ` : ''}${list.length ? 'These work the same muscles with what you have. Ones you have done come first.' : 'No close swaps for this one. You can remove it and add any exercise instead.'}</p>
+    <p class="muted">${need ? `${need}. ` : ''}${list.length ? `These work the same muscles${g.equip === 'gym' && !g.quiet ? '' : ' with what you have'}. Ones you've done come first.` : 'No close swaps for this one. You can remove it and add any exercise instead.'}</p>
     ${r && r.ex.some(y => y.id === x.id) && list.length ? `<nav class="seg" aria-label="Where to swap"><button data-act="swap-scope" aria-pressed="false">Just today</button>
       <button data-act="swap-scope" data-all="1" aria-pressed="true">Every ${esc(r.name)}</button></nav>` : ''}
     <ul class="swap-list">${list.map(o => {
@@ -935,7 +981,7 @@ const kitPicker = (kit, act) => `<h3 class="sheet-h kit-h">Anything else at home
   <p class="muted ci-sub">Rep leaves out exercises that need gear you don't pick. A chair or couch is enough for the rest.</p>
   <div class="opts multi kit">${KIT_OPTS.map(([v, l, sub]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${kit.includes(v)}"><span><b>${l}</b><small>${sub}</small></span><i class="mark">${icon('check')}</i></button>`).join('')}</div>`;
 function gearSheet() {
-  gearDraft ||= { equip: equipOf(), kit: [...kitOf()] };
+  gearDraft ||= { equip: equipOf(), kit: [...kitOf()], home: db.profile?.home || 'db' };
   open(`<div id="gear">${gearBody()}</div>`);
 }
 function gearBody() {
@@ -943,16 +989,18 @@ function gearBody() {
   return `<h2>Your equipment</h2>
     <p class="muted">Plans, swaps and suggestions only use exercises you can do with this.</p>
     <div class="opts gear-opts">${EQUIP_OPTS.map(([v, l, sub]) => `<button data-act="gear-eq" data-v="${v}" aria-pressed="${g.equip === v}"><span><b>${l}</b><small>${sub}</small></span><i class="mark">${icon('check')}</i></button>`).join('')}</div>
-    ${g.equip === 'gym' ? '' : kitPicker(g.kit, 'gear-kit')}
+    ${g.equip === 'gym' ? `<h3 class="sheet-h kit-h">When you train at home</h3>
+      <p class="muted ci-sub">Pick Home or Quiet home when you start a workout, and Rep swaps in exercises that fit.</p>
+      <nav class="seg home-eq">${[['db', 'Dumbbells'], ['bw', 'Bodyweight']].map(([v, l]) => `<button data-act="gear-home" data-v="${v}" aria-pressed="${g.home === v}">${l}</button>`).join('')}</nav>` : ''}
+    ${kitPicker(g.kit, 'gear-kit')}
     <div class="sheet-foot"><button class="btn primary big" data-act="gear-save">Save</button></div>`;
 }
 // Swap every routine exercise that needs missing gear for the closest one you can do.
 function fixRoutines() {
-  const known = knownCounts(), equip = equipOf(), kit = kitOf();
   let n = 0;
   for (const [r, i] of misfits()) {
     const x = r.ex[i], used = new Set(r.ex.map(y => y.id));
-    const opts = swapOptions(x, used), id = opts.reduce((a, b) => ((known[b.id] || 0) > (known[a.id] || 0) ? b : a), opts[0] || null)?.id;
+    const id = swapOptions(x, used, profGear())[0]?.id;
     if (!id) continue;
     r.ex[i] = { ...x, id, n: find(id).n }; n++;
   }
@@ -975,7 +1023,7 @@ const MAJOR = [['chest', ['chest'], ['press', 'incline', 'fly']], ['back', ['lat
   ['triceps', ['triceps'], ['tri', 'skull']], ['abs', ['abdominals'], ['core']]];
 function suggBlock() {
   if (!EX.length) return '';
-  const load = loadNow(), now = Date.now(), equip = equipOf(), known = knownCounts();
+  const load = loadNow(), now = Date.now(), g = pickFor === 'routine' ? profGear() : gearNow(), known = knownCounts();
   const inUse = new Set((pickFor === 'routine' ? draft?.ex : db.active?.ex)?.map(x => x.id) || []);
   // Muscles worked hard in the last 2 days are left to recover.
   const groups = MAJOR.map(([label, ms, ps]) => ({ label, ps,
@@ -984,7 +1032,8 @@ function suggBlock() {
     .filter(g => g.fresh).sort((a, b) => a.sets - b.sets).slice(0, 3);
   const ids = [];
   for (const g of groups) for (const p of g.ps.slice(0, 2)) {
-    const id = choose(p, equip, known, new Set([...inUse, ...ids]), new Set(), kitOf());
+    const id = choose(p, g.equip, known, new Set([...inUse, ...ids]), new Set(), g.kit);
+    if (id && !canDo(id, g)) continue;
     if (id && find(id)) ids.push(id);
   }
   if (!ids.length) return '';
@@ -1217,7 +1266,13 @@ function logSet(i, s) {
 
 // --- actions ---
 const act = {
-  start() { db.active ||= { start: new Date().toISOString(), ex: [] }; save(); go('workout') },
+  start() { db.active ||= { start: new Date().toISOString(), ex: [], loc: defaultLoc() }; save(); go('workout') },
+  loc(b) {
+    const a = db.active, before = a.ex.map(x => x.id).join();
+    adapt(a, b.dataset.v); save(); render();
+    const n = a.ex.filter(x => x.was).length;
+    if (a.ex.map(x => x.id).join() !== before) toast(n ? `${plural(n, 'exercise')} swapped to fit` : 'Back to your routine');
+  },
   pick() { pickFor = view; picked = []; query = ''; tab = 'All'; shown = PAGE; go('picker') },
   back() { const to = pickFor; pickFor = null; picked = []; go(to) },
   home() { go('home') },
@@ -1246,6 +1301,7 @@ const act = {
     const off = new Set(db.workouts.find(w => sameRoutine(w, r))?.off || []);
     db.active = { start: new Date().toISOString(), name: r.name, rid: r.id, ...(n ? { tune: n } : {}),
       ex: applyTune(r.ex, n).map(x => ({ id: x.id, n: x.n, t: x.t, sets: [], ...(off.has(x.id) ? { off: 1 } : {}) })) };
+    adapt(db.active, defaultLoc());
     save(); go('workout');
   },
   day(b) {
@@ -1340,7 +1396,7 @@ const act = {
       const best = bestBefore(x.id), top = x.sets.length ? topSet(x) : null;
       return best && top && top.w > best ? [{ n: x.n, w: top.w }] : [];
     });
-    a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, ...x }) => x);
+    a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, p, ...x }) => x);
     delete a.cur; delete a.rest; delete a.restTotal;
     a.end = new Date().toISOString();
     db.workouts.unshift(a); db.active = null; save();
@@ -1391,7 +1447,7 @@ const act = {
     const plan = makePlan(), n = db.routines.length;
     if (n && b.dataset.mode !== 'add' && !await ask('Replace your routines?', `Your ${plural(n, 'routine')} will be swapped for this plan. Your workout history stays.`, 'Replace routines', true)) return;
     db.routines = b.dataset.mode === 'add' ? [...db.routines, ...plan] : plan;
-    db.profile = { exp: quiz.exp, equip: quiz.equip, kit: quiz.equip === 'gym' ? [] : quiz.kit || [] }; // starting weights, and which exercises fit
+    db.profile = { ...db.profile, exp: quiz.exp, equip: quiz.equip, kit: quiz.equip === 'gym' ? kitOf() : quiz.kit || [] }; // starting weights, and which exercises fit
     db.onboarded = true; delete db.quiz; quiz = null; save();
     go('home'); toast('Plan saved');
   },
@@ -1462,8 +1518,9 @@ const act = {
     gearDraft.kit = k.includes(v) ? k.filter(x => x !== v) : [...k, v];
     b.setAttribute('aria-pressed', gearDraft.kit.includes(v));
   },
+  'gear-home'(b) { gearDraft.home = b.dataset.v; document.getElementById('gear').innerHTML = gearBody() },
   'gear-save'() {
-    db.profile = { ...db.profile, equip: gearDraft.equip, kit: gearDraft.equip === 'gym' ? [] : gearDraft.kit };
+    db.profile = { ...db.profile, equip: gearDraft.equip, kit: gearDraft.kit, home: gearDraft.home };
     gearDraft = null; save(); sheet.close();
     const m = misfits().length;
     render();

@@ -113,21 +113,21 @@ function options(p, equip = 'gym', kit = []) {
 
 // Most important first; the exercises-per-session budget decides how many are used.
 // fit: the focus extras that belong on that day (no triceps on leg day). No fit = full body, anything goes.
-const UPPER = ['fly', 'cablerow', 'lateral', 'curl', 'tri', 'core'], LOWER = ['quad', 'glute', 'core'];
+const UPPER_FIT = ['fly', 'cablerow', 'lateral', 'curl', 'tri', 'core'], LOWER_FIT = ['quad', 'glute', 'core'];
 const DAY = {
   'Full body A': { p: ['squat', 'press', 'row', 'hinge', 'lateral', 'curl', 'core'] },
   'Full body B': { p: ['dead', 'ohp', 'pulldown', 'lunge', 'tri', 'calf', 'core'] },
   'Full body C': { p: ['legpress', 'incline', 'cablerow', 'glute', 'rear', 'hammer', 'core'] },
   'Full body D': { p: ['hack', 'arnold', 'row', 'hinge', 'fly', 'skull', 'core'] },
-  'Upper A': { p: ['press', 'row', 'ohp', 'pulldown', 'lateral', 'curl', 'tri'], fit: UPPER },
-  'Upper B': { p: ['incline', 'pulldown', 'cablerow', 'ohp', 'rear', 'hammer', 'tri'], fit: UPPER },
-  'Upper C': { p: ['ohp', 'row', 'incline', 'pullover', 'lateral', 'preacher', 'ohtri'], fit: UPPER },
-  'Lower A': { p: ['squat', 'hinge', 'quad', 'ham', 'calf', 'core'], fit: LOWER },
-  'Lower B': { p: ['dead', 'legpress', 'lunge', 'glute', 'calf', 'core'], fit: LOWER },
-  'Lower C': { p: ['hack', 'hinge', 'lunge', 'ham', 'glute', 'calf'], fit: LOWER },
+  'Upper A': { p: ['press', 'row', 'ohp', 'pulldown', 'lateral', 'curl', 'tri'], fit: UPPER_FIT },
+  'Upper B': { p: ['incline', 'pulldown', 'cablerow', 'ohp', 'rear', 'hammer', 'tri'], fit: UPPER_FIT },
+  'Upper C': { p: ['ohp', 'row', 'incline', 'pullover', 'lateral', 'preacher', 'ohtri'], fit: UPPER_FIT },
+  'Lower A': { p: ['squat', 'hinge', 'quad', 'ham', 'calf', 'core'], fit: LOWER_FIT },
+  'Lower B': { p: ['dead', 'legpress', 'lunge', 'glute', 'calf', 'core'], fit: LOWER_FIT },
+  'Lower C': { p: ['hack', 'hinge', 'lunge', 'ham', 'glute', 'calf'], fit: LOWER_FIT },
   Push: { p: ['press', 'ohp', 'incline', 'lateral', 'tri', 'fly'], fit: ['fly', 'lateral', 'tri', 'core'] },
   Pull: { p: ['pulldown', 'row', 'hinge', 'rear', 'curl', 'hammer'], fit: ['cablerow', 'curl', 'core'] },
-  Legs: { p: ['squat', 'legpress', 'ham', 'lunge', 'quad', 'calf'], fit: LOWER },
+  Legs: { p: ['squat', 'legpress', 'ham', 'lunge', 'quad', 'calf'], fit: LOWER_FIT },
   // Push / pull: the legs ride along, quads with pushing and hamstrings with pulling.
   'Push & quads': { p: ['squat', 'press', 'ohp', 'quad', 'incline', 'lateral', 'tri', 'calf'], fit: ['fly', 'lateral', 'tri', 'quad', 'glute', 'core'] },
   'Pull & hamstrings': { p: ['dead', 'pulldown', 'row', 'ham', 'cablerow', 'curl', 'rear', 'core'], fit: ['cablerow', 'curl', 'glute', 'core'] },
@@ -266,9 +266,14 @@ function buildPlan({ days, exp, goals, focus, equip, kit = [], alt, split, known
 
 // The patterns an exercise fills, so a swap can offer the others.
 const patternsOf = id => Object.keys(PATTERNS).filter(p => options(p, 'gym').includes(id));
-// Exercises that can replace this one with this equipment, best first.
+// Patterns that work the same muscles, so a swap still has choices when your gear rules most out.
+const FAMILY = [['press', 'incline', 'fly', 'chestdip'], ['row', 'cablerow', 'pulldown', 'pullover'], ['ohp', 'arnold'],
+  ['lateral', 'front', 'rear'], ['curl', 'hammer', 'preacher'], ['tri', 'skull', 'ohtri'],
+  ['squat', 'hack', 'legpress', 'lunge', 'quad'], ['hinge', 'dead', 'ham', 'glute'], ['calf'], ['shrug'], ['core']];
+// Exercises that can replace this one with this equipment: the same movement first, then the same muscles.
 function alternatives(id, equip = 'gym', kit = []) {
-  return [...new Set(patternsOf(id).flatMap(p => options(p, equip, kit)))].filter(x => x !== id);
+  const own = patternsOf(id), near = own.flatMap(p => FAMILY.find(f => f.includes(p)) || []).filter(p => !own.includes(p));
+  return [...new Set([...own, ...near].flatMap(p => options(p, equip, kit)))].filter(x => x !== id);
 }
 
 const splitLabel = (n, alt, pick, equip) => SPLITS[splitKey(n, pick, equip, alt)].label;

@@ -86,5 +86,8 @@ const off = buildPlan({ ...base, avoid: ['Barbell_Squat'] })[0].ex.map(x => x.id
 assert(!off.includes('Barbell_Squat') && off.includes(options('squat', 'gym')[1]), 'felt-off exercise kept');
 // Swaps stay within your equipment.
 assert(alternatives('Dumbbell_Bench_Press', 'db').every(id => !/Barbell|Machine|Smith|Cable/.test(id)));
-assert(alternatives('Barbell_Squat', 'gym').includes('Hack_Squat') === false && alternatives('Barbell_Squat', 'gym').includes('Smith_Machine_Squat'));
+// Same movement first, then others for the same muscles.
+const sq = alternatives('Barbell_Squat', 'gym');
+assert(sq.includes('Smith_Machine_Squat') && sq.indexOf('Smith_Machine_Squat') < sq.indexOf('Hack_Squat'), 'swap order');
+assert(alternatives('Incline_Dumbbell_Press', 'db').includes('Dumbbell_Floor_Press'), 'no chest swaps at home');
 console.log(`ok: ${plans} plans`);
