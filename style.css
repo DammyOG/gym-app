@@ -742,3 +742,16 @@ body:has(#sheet[open]) { overflow: hidden; }
 .ex-main small.was { display: flex; align-items: center; gap: 4px; color: var(--accent-text); font-weight: 600; }
 .ex-main small.was .ic { width: 13px; height: 13px; flex: none; }
 .seg.home-eq { margin-top: 10px; }
+
+/* ---------- hold timer: planks, stretches, timed cardio ---------- */
+.hold-card { display: grid; justify-items: center; gap: 14px; margin-top: 14px; padding: 20px 16px 16px; text-align: center; }
+.hold-ring { position: relative; display: grid; place-items: center; width: 184px; height: 184px; }
+.hold-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; rotate: -90deg; }
+.hold-ring circle { fill: none; stroke: var(--accent-soft); stroke-width: 9; }
+.hold-ring .fg { stroke: var(--accent-line); stroke-linecap: round; transition: stroke-dashoffset .25s linear; }
+.hold-txt small { display: block; color: var(--accent-text); font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.hold-txt b { display: block; font-size: 52px; font-weight: 700; line-height: 1.05; }
+.hold-btns { display: flex; justify-content: center; align-items: center; gap: 10px; width: 100%; }
+.hold-btns .btn { flex: 1; max-width: 220px; }
+.hold-btns .adj { flex: none; min-width: 56px; height: 52px; padding: 0 12px; border-radius: 16px; background: var(--s2); font-family: var(--round); font-size: 16px; font-weight: 650; }
+.hold-note { margin: 0; font-size: 14px; }
