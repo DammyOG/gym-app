@@ -73,7 +73,8 @@ const heaviest = x => Math.max(0, ...(x?.sets || []).map(s => s.w || 0));
 /**
  * What to lift today.
  * x: the exercise as in a routine or workout ({ id, t: { s, r } }), e: its library entry,
- * past: that exercise in earlier workouts, newest first, profile: optional { exp }.
+ * past: that exercise in earlier workouts, newest first, each with sf (how that whole workout felt) when you
+ * answered the check-in, profile: optional { exp }.
  * Returns null for timed exercises, else { w, r, why, dir } where w is lbs (0 = bodyweight),
  * r is the rep goal as text, and dir is 'up', 'down', 'same', 'start' or 'reps'.
  */
@@ -98,18 +99,33 @@ function suggest(x, e, past = [], profile) {
   const hitTop = atW.length >= want && minR >= hi;
   const missed = p => { const m = heaviest(p), s = p.sets.filter(z => (z.w || 0) === m); return s.length && s.every(z => (z.r || 0) < lo) };
 
+  // How the whole workout felt, from the check-in after it: 'easy', 'good' or 'hard'.
+  // A rating on the exercise itself wins; the workout's rating steers the rest.
+  const sf = feel ? null : last.sf;
+
   // Bodyweight: progress reps, not load.
   if (!W) {
     if (feel === 'hard') return { w: 0, r: `${Math.max(1, minR - 2)}`, dir: 'down', why: 'You said it was too hard, so fewer reps today.' };
     if (feel === 'easy') return { w: 0, r: `${bestR + 2}`, dir: 'up', why: 'You said it was too easy, so 2 more reps.' };
+    if (sf === 'hard') return { w: 0, r: `${Math.max(1, minR)}`, dir: 'same', why: 'The whole workout felt too hard, so the same reps as last time.' };
     if (hitTop) return { w: 0, r: `${hi}+`, dir: 'up', why: `${hi} reps on every set. Add weight or try a harder version.` };
+    if (sf === 'easy') return { w: 0, r: `${Math.min(hi, minR + 2)}`, dir: 'up', why: 'The whole workout felt easy, so 2 more reps than your lowest set.' };
     return { w: 0, r: `${Math.min(hi, minR + 1)}`, dir: 'reps', why: `One more rep than last time's lowest set.` };
   }
 
   const step = stepOf(k || 'machine', lower, W), kk = k && k !== 'bw' ? k : 'machine';
   if (feel === 'hard') return { w: roundW(kk, W - step), r: rangeTxt, dir: 'down', why: `You said ${W} lbs was too hard, so a step lighter.` };
   if (feel === 'easy') return { w: roundW(kk, W + step * (hitTop ? 2 : 1)), r: rangeTxt, dir: 'up', why: `You said ${W} lbs was too easy, so up a step.` };
+  // Too hard overall: no jump this time. Under the range, back off a step; otherwise repeat it.
+  if (sf === 'hard') {
+    if (missed(last)) return { w: roundW(kk, W - step), r: rangeTxt, dir: 'down', why: `The workout felt too hard and you were under ${lo} reps, so a step lighter.` };
+    return { w: W, r: `${hitTop ? hi : Math.max(lo, minR)}`, dir: 'same', why: `The workout felt too hard, so ${W} lbs again before going up.` };
+  }
   if (hitTop) return { w: roundW(kk, W + step), r: `${lo}`, dir: 'up', why: `You hit ${hi}+ reps on every set at ${W} lbs. Time to go up.` };
+  // Easy overall and every set in the range: go up now instead of waiting for the top of it.
+  if (sf === 'easy' && atW.length >= want && minR >= lo) {
+    return { w: roundW(kk, W + step), r: `${lo}`, dir: 'up', why: `The workout felt easy and you got ${minR}+ reps at ${W} lbs, so up a step.` };
+  }
   if (hist[1] && heaviest(hist[1]) === W && missed(last) && missed(hist[1])) {
     return { w: roundW(kk, W * 0.9), r: rangeTxt, dir: 'down', why: `Two tough sessions at ${W} lbs. Back off 10% and build up again.` };
   }
@@ -125,6 +141,26 @@ function adjust(set, f, e) {
   if (!w) return { w: 0, r: Math.max(1, (set.r || 0) + 2 * dir) };
   const kk = k && k !== 'bw' ? k : 'machine';
   return { w: roundW(kk, w + dir * stepOf(kk, isLower(e), w)), r: set.r };
+}
+
+// --- volume from the check-in ---
+// After each workout you say how it felt. A routine that felt too hard loses a set on its accessories
+// (down to 1 less); one that felt easy twice in a row gains a set on its first two lifts (up to 2 more).
+function tuneSets(cur = 0, feel, prevFeel) {
+  if (feel === 'hard') return Math.max(-1, cur - 1);
+  if (feel === 'easy' && prevFeel === 'easy') return Math.min(2, cur + 1);
+  return cur;
+}
+// The routine's exercises with the tune applied. Timed ones (stretches, cardio, planks) stay as planned.
+function applyTune(ex, n) {
+  if (!n) return ex;
+  let lift = 0;
+  return ex.map(x => {
+    if (!x.t?.s || /sec|min/.test(x.t.r || '')) return x;
+    const i = lift++;
+    const s = n > 0 ? (i < 2 ? x.t.s + n : x.t.s) : (i >= 2 ? Math.max(1, x.t.s + n) : x.t.s);
+    return s === x.t.s ? x : { ...x, t: { ...x.t, s } };
+  });
 }
 
 // --- muscle load ---
@@ -170,4 +206,4 @@ function muscleLoad(workouts, find, now = Date.now(), days = 7) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { suggest, adjust, repRange, kindOf, roundW, stepOf, startWeight, musclesOf, muscleLoad, levelOf, ZONE, feelOf };
+if (typeof module !== 'undefined') module.exports = { suggest, adjust, tuneSets, applyTune, repRange, kindOf, roundW, stepOf, startWeight, musclesOf, muscleLoad, levelOf, ZONE, feelOf };

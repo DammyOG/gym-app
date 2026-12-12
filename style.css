@@ -665,3 +665,80 @@ body:has(#sheet[open]) { overflow: hidden; }
 .mm-key .k3 { background: var(--accent-line); }
 .mm-key .kx { background: var(--danger); }
 .mm-key .kt { background: none; border: 1.4px dashed var(--text); }
+
+/* --- Splits --- */
+.opts.split button { align-items: flex-start; padding-top: 16px; padding-bottom: 16px; }
+.opts.split b { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.opts.split .mark { margin-top: 2px; }
+.rec { padding: 3px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-style: normal; font-weight: 700; letter-spacing: .02em; }
+.opts small.split-days { margin-top: 8px; color: var(--text); font-size: 13.5px; font-weight: 600; }
+.split-row { margin-top: 18px; }
+.split-row small { margin: 0 0 1px; font-size: 12.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; }
+.split-row .change { color: var(--accent-text); font-size: 15px; font-weight: 650; }
+.plan-note { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 14.5px; line-height: 1.35; }
+.plan-note .ic, .note-card > .ic, .ci-note .ic { width: 17px; height: 17px; flex: none; margin-top: 1px; color: var(--accent-text); }
+
+/* --- Notes from the coach --- */
+.note-card { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; margin-bottom: 14px; padding: 13px 14px; border-radius: var(--r); background: var(--accent-soft); color: var(--text); font-size: 14.5px; line-height: 1.4; }
+.note-card p { flex: 1; min-width: 180px; }
+.note-card.warn { margin: 16px 0 0; align-items: center; background: var(--s1); box-shadow: var(--shadow); }
+.note-card.warn > .ic { color: var(--danger); }
+.note-card .chip-btn { background: var(--s2); box-shadow: none; }
+
+/* --- Post-workout check-in --- */
+.feelw { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.feelw button { display: flex; flex-direction: column; gap: 4px; min-height: 84px; padding: 12px 10px; border-radius: 16px; background: var(--s2); text-align: left; transition: background .2s var(--ease), color .2s var(--ease), transform .18s var(--ease); }
+.feelw button:active { transform: scale(.97); }
+.feelw b { font-size: 15.5px; font-weight: 700; line-height: 1.2; }
+.feelw small { color: var(--text-2); font-size: 12.5px; line-height: 1.3; }
+.feelw [aria-pressed=true] { background: var(--text); color: var(--bg); }
+.feelw [aria-pressed=true] small { color: inherit; opacity: .75; }
+.feelw [data-v=easy][aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+.feelw [data-v=hard][aria-pressed=true] { background: var(--danger); color: #fff; }
+.ci-note { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; color: var(--text); font-size: 14.5px; line-height: 1.4; animation: vt-in .3s var(--ease); }
+.ci-sub { margin: -4px 0 10px; font-size: 14px; }
+.offs { display: flex; flex-wrap: wrap; gap: 8px; }
+.offs button { min-height: 36px; padding: 6px 13px; border-radius: 999px; background: var(--s2); color: var(--text); font-size: 14px; font-weight: 600; text-align: left; transition: background .2s, box-shadow .2s; }
+.offs [aria-pressed=true] { background: var(--danger-soft); color: var(--danger); box-shadow: inset 0 0 0 1.5px var(--danger); }
+.ci-prompt { margin-top: 12px; }
+
+/* --- Swap sheet --- */
+#sheet .seg { margin: 14px 0 4px; }
+.swap-list { display: grid; gap: 8px; margin-top: 14px; padding: 0; list-style: none; }
+.swap-list button { display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; width: 100%; padding: 10px 12px 10px 10px; border-radius: var(--r); background: var(--s2); text-align: left; transition: transform .18s var(--ease); }
+.swap-list button:active { transform: scale(.98); }
+.swap-list small { text-transform: capitalize; }
+
+/* --- Picker suggestions --- */
+.sugg { margin: 4px 0 18px; }
+.sugg[hidden] { display: none; }
+.sugg-h b { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 700; }
+.sugg-h .ic { width: 17px; height: 17px; color: var(--accent-text); }
+.sugg-h small { display: block; margin-top: 2px; color: var(--text-2); font-size: 13.5px; }
+.sugg-row { display: grid; grid-auto-flow: column; grid-auto-columns: 42%; gap: 12px; margin: 12px calc(-1 * var(--pad)) 0; padding: 0 var(--pad) 4px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.sugg-row::-webkit-scrollbar { display: none; }
+.sugg-row .card-ex { scroll-snap-align: start; }
+@media (min-width: 520px) { .sugg-row { grid-auto-columns: 30%; } }
+
+/* ---------- equipment and one-tap swaps ---------- */
+.kit-h { margin-top: 28px; }
+.opts.kit { margin-top: 14px; }
+.opts.kit button { min-height: 60px; }
+#sheet .opts.gear-opts { margin-top: 18px; }
+.ex-list li.can-swap { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: stretch; }
+.swap-btn { display: grid; place-items: center; width: 48px; border-radius: var(--r); background: var(--s1); box-shadow: var(--shadow); color: var(--text-2); }
+.swap-btn .ic { width: 20px; height: 20px; }
+.swap-btn.warn, .icon-btn.small.warn { color: var(--danger); }
+.swap-btn:active { transform: scale(.94); }
+.rex-main small.needs { color: var(--danger); font-weight: 600; }
+.gear-card { margin: 0 0 14px; }
+.gear-card p b { display: block; font-weight: 650; }
+.gear-card p small { display: block; margin-top: 2px; color: var(--text-2); font-size: 13.5px; }
+
+/* ---------- where you're training today ---------- */
+.loc-bar { margin-bottom: 14px; }
+.seg.loc { grid-template-columns: repeat(3, 1fr); margin-top: 4px; }
+.loc-note { margin-top: 8px; color: var(--text-2); font-size: 13.5px; line-height: 1.4; }
+.ex-main small.was { display: flex; align-items: center; gap: 4px; color: var(--accent-text); font-weight: 600; }
+.ex-main small.was .ic { width: 13px; height: 13px; flex: none; }
+.seg.home-eq { margin-top: 10px; }

@@ -1,6 +1,6 @@
 // Run: node coach.test.js — checks suggested weights, set-by-set adjustments and muscle load.
 const assert = require('assert');
-const { suggest, adjust, repRange, kindOf, roundW, muscleLoad, levelOf, musclesOf } = require('./coach.js');
+const { suggest, adjust, tuneSets, applyTune, repRange, kindOf, roundW, muscleLoad, levelOf, musclesOf } = require('./coach.js');
 const lib = new Map(require('./exercises.json').map(e => [e.id, e]));
 const E = id => lib.get(id);
 const bench = { id: 'Barbell_Bench_Press_-_Medium_Grip', t: { s: 3, r: '8–12' } };
@@ -80,5 +80,29 @@ assert.strictEqual(load.abdominals, undefined);
 assert.strictEqual(load.chest.last, Date.parse(ago(1)));
 assert.deepStrictEqual(musclesOf(E('Barbell_Squat')), [['quadriceps', 1], ['glutes', 0.5], ['hamstrings', 0.5]]);
 assert.strictEqual(levelOf(0), ''); assert.strictEqual(levelOf(3), 'l1'); assert.strictEqual(levelOf(12), 'l3'); assert.strictEqual(levelOf(21), 'over');
+
+// The workout check-in: easy overall moves up once every set is in range, hard overall holds or backs off.
+const at = (sf, w, ...reps) => ({ ...sets(w, ...reps), sf });
+assert.strictEqual(suggest(bench, E(bench.id), [at('easy', 135, 9, 9, 8)]).w, 140);
+assert.strictEqual(suggest(bench, E(bench.id), [at(undefined, 135, 9, 9, 8)]).w, 135);
+assert.strictEqual(suggest(bench, E(bench.id), [at('easy', 135, 9, 9, 6)]).w, 135, 'easy but under range: hold');
+assert.strictEqual(suggest(bench, E(bench.id), [at('hard', 135, 12, 12, 12)]).w, 135, 'hard overall: no jump');
+assert.strictEqual(suggest(bench, E(bench.id), [at('hard', 135, 7, 6, 6)]).w, 130, 'hard and under range: step down');
+assert.strictEqual(suggest(bench, E(bench.id), [at('good', 135, 12, 12, 12)]).w, 140);
+// A rating on the exercise itself wins over the workout's.
+const rated = at('hard', 135, 9, 9, 9); rated.sets[2].f = 'easy';
+assert.strictEqual(suggest(bench, E(bench.id), [rated]).w, 140);
+const pu = { id: 'Pullups', t: { s: 3, r: '8–12' } };
+assert.strictEqual(suggest(pu, E('Pullups'), [at('easy', 0, 8, 8, 8)]).r, '10');
+assert.strictEqual(suggest(pu, E('Pullups'), [at('hard', 0, 8, 8, 8)]).r, '8');
+
+// Sets per routine: hard takes one off right away, easy needs two in a row.
+assert.strictEqual(tuneSets(0, 'hard'), -1); assert.strictEqual(tuneSets(-1, 'hard'), -1);
+assert.strictEqual(tuneSets(0, 'easy'), 0); assert.strictEqual(tuneSets(0, 'easy', 'easy'), 1);
+assert.strictEqual(tuneSets(2, 'easy', 'easy'), 2); assert.strictEqual(tuneSets(1, 'good', 'easy'), 1);
+const day = [{ id: 'a', t: { s: 3, r: '8–10' } }, { id: 'b', t: { s: 3, r: '8–10' } }, { id: 'c', t: { s: 2, r: '12–15' } }, { id: 'p', t: { s: 3, r: '30–60 sec' } }];
+assert.deepStrictEqual(applyTune(day, 1).map(x => x.t.s), [4, 4, 2, 3]);
+assert.deepStrictEqual(applyTune(day, -1).map(x => x.t.s), [3, 3, 1, 3]);
+assert.strictEqual(applyTune(day, 0), day);
 
 console.log('coach ok');
