@@ -755,3 +755,31 @@ body:has(#sheet[open]) { overflow: hidden; }
 .hold-btns .btn { flex: 1; max-width: 220px; }
 .hold-btns .adj { flex: none; min-width: 56px; height: 52px; padding: 0 12px; border-radius: 16px; background: var(--s2); font-family: var(--round); font-size: 16px; font-weight: 650; }
 .hold-note { margin: 0; font-size: 14px; }
+
+/* ---------- account ---------- */
+.row-card.acct { margin-top: 12px; }
+.row-card.acct .tile, .set-row .tile.acc { background: var(--accent-soft); color: var(--accent-text); }
+.set-row .who { min-width: 0; }
+.set-row .who b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.set-row .chip-btn { background: var(--s1); box-shadow: none; }
+.auth-badge { display: grid; place-items: center; width: 56px; height: 56px; margin: 6px 0 14px; border-radius: 18px; background: var(--accent-soft); color: var(--accent-text); animation: pop-in .6s var(--spring); }
+.auth-badge .ic { width: 28px; height: 28px; stroke-width: 1.8; }
+.auth > .muted { font-size: 15px; }
+.auth-seg { margin-top: 20px; }
+.auth-form { display: grid; gap: 14px; margin-top: 18px; }
+.auth-form .field { display: block; }
+.auth-form input { width: 100%; height: 54px; padding: 0 16px; border: 0; border-radius: 16px; background: var(--s2); font-size: 17px; outline: 0; }
+.auth-form input::placeholder { color: var(--text-3); }
+.auth-form input:focus { box-shadow: inset 0 0 0 1.5px var(--accent-line); }
+.pw { position: relative; display: block; }
+.pw input { padding-right: 76px; }
+.pw button { position: absolute; top: 7px; right: 7px; height: 40px; padding: 0 12px; border-radius: 11px; color: var(--text-2); font-size: 14px; font-weight: 650; }
+.auth-err { margin: -2px 2px 0; color: var(--danger); font-size: 14.5px; font-weight: 550; line-height: 1.4; }
+.auth-err:empty { display: none; }
+.auth-err.ok { color: var(--accent-text); }
+.auth-form .btn.primary { margin-top: 4px; }
+.auth-form .btn.quiet { margin-top: -4px; }
+.auth-done { margin-top: 6px; font-size: 15px; }
+.spin { width: 18px; height: 18px; flex: none; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+.auth-form [hidden] { display: none; }
