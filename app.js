@@ -1103,7 +1103,7 @@ function suggBlock() {
     fresh: !ms.some(m => load[m] && now - load[m].last < 48 * 36e5 && load[m].sets >= 6) }))
     .filter(g => g.fresh).sort((a, b) => a.sets - b.sets).slice(0, 3);
   const ids = [];
-  for (const g of groups) for (const p of g.ps.slice(0, 2)) {
+  for (const grp of groups) for (const p of grp.ps.slice(0, 2)) {
     const id = choose(p, g.equip, known, new Set([...inUse, ...ids]), new Set(), g.kit);
     if (id && !canDo(id, g)) continue;
     if (id && find(id)) ids.push(id);
