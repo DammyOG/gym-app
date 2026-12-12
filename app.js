@@ -177,6 +177,7 @@ const ICONS = {
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
   swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
+  pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
 };
 const icon = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 
@@ -511,12 +512,16 @@ function setRows(x) {
 }
 
 // Timed targets ("30 sec", "10–15 min") log their number in that unit instead of reps.
-const unit = x => (/min/.test(x.t?.r) ? 'min' : /sec/.test(x.t?.r) ? 'sec' : 'reps');
+// Planks, holds and stretches added with no target count in seconds too.
+const HOLDY = /plank|\bhold\b|wall sit|hollow|\bl-sit|dead hang|stretch/i;
+const unit = x => (/min/.test(x.t?.r) ? 'min' : /sec/.test(x.t?.r) ? 'sec' : !x.t?.r && HOLDY.test(x.n || '') ? 'sec' : 'reps');
 // goal 0 = no target (empty workout): one set marks it done, but the form stays open for more.
 const goal = x => (x.t?.s ? x.t.s + (x.more || 0) : 0);
 const isDone = x => (goal(x) ? x.sets.length >= goal(x) : x.sets.length > 0);
 const restLeft = () => Math.max(0, Math.ceil((db.active?.rest - Date.now()) / 1000)) || 0;
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+// The number in a timed target: "30–60 sec" → 30, "3 × 40 sec" → 40, "10–15 min" → 10.
+const timedNum = r => { const m = /(\d+)(?:\s*[–-]\s*\d+)?\s*(sec|min)/.exec(r || ''); return m ? +m[1] : parseInt(r) || '' };
 const nextEx = i => {
   const ex = db.active.ex, after = ex.findIndex((x, j) => j > i && !isDone(x));
   return after >= 0 ? after : ex.findIndex((x, j) => j !== i && !isDone(x));
@@ -542,6 +547,68 @@ function restDock() {
       <button class="skip" data-act="rest" data-d="0">Skip</button>
     </div>
   </div>`;
+}
+
+// Countdown clock for holds, stretches and timed cardio. Lives in db.active.hold so a reload keeps it:
+// { i, total } plus end (running), left (paused) or ready (the 3-second get-ready before it starts).
+const HRING = 2 * Math.PI * 70, READY = 3;
+const holdOf = i => (db.active?.hold?.i === i ? db.active.hold : null);
+function holdLeft(h) {
+  if (!h) return 0;
+  if (h.ready) return h.total;
+  if (h.end) return Math.max(0, Math.ceil((h.end - Date.now()) / 1000));
+  return h.left ?? h.total;
+}
+function holdCard(x, i, val) {
+  const u = unit(x), base = Math.max(5, (+val || 30) * (u === 'min' ? 60 : 1));
+  const h = holdOf(i), total = h?.total || base, left = h ? holdLeft(h) : total;
+  const ready = h?.ready ? Math.max(1, Math.ceil((h.ready - Date.now()) / 1000)) : 0;
+  const running = !!(h?.end || h?.ready), paused = h && !running && left < total;
+  const kind = u === 'min' ? 'Time' : /stretch/i.test(x.n) ? 'Stretch' : 'Hold';
+  return `<div class="card hold-card${running ? ' on' : ''}" role="timer" aria-label="${kind} timer">
+    <div class="hold-ring"><svg viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="70"/>
+      <circle id="holdring" class="fg" cx="80" cy="80" r="70" stroke-dasharray="${HRING}" stroke-dashoffset="${HRING * (1 - left / total)}"/></svg>
+      <div class="hold-txt"><small id="holdlbl">${ready ? 'Get ready' : paused ? 'Paused' : kind}</small><b id="hold" class="num">${ready || mmss(left)}</b></div></div>
+    <div class="hold-btns">${running
+      ? `<button class="btn secondary" data-act="hold-pause" data-i="${i}">${icon('pause')}Pause</button><button class="btn secondary" data-act="hold-done" data-i="${i}">${icon('check')}Done early</button>`
+      : paused
+      ? `<button class="btn secondary" data-act="hold-reset" data-i="${i}">Reset</button><button class="btn primary" data-act="hold-go" data-i="${i}">${icon('play')}Resume</button>`
+      : `<button class="adj" data-act="hold-adj" data-i="${i}" data-t="${total}" data-d="-${u === 'min' ? 60 : 15}" aria-label="Less time">−${u === 'min' ? '1m' : '15'}</button>
+         <button class="btn primary" data-act="hold-go" data-i="${i}" data-t="${total}">${icon('play')}Start</button>
+         <button class="adj" data-act="hold-adj" data-i="${i}" data-t="${total}" data-d="${u === 'min' ? 60 : 15}" aria-label="More time">+${u === 'min' ? '1m' : '15'}</button>`}</div>
+    <p class="muted hold-note">${running || paused ? 'Rep logs the set when the clock hits zero.' : 'Tap Start, get into position, and Rep logs the set when time is up.'}</p>
+  </div>`;
+}
+// Keep the screen awake while the clock runs, where the browser allows it.
+let wake = null;
+const keepAwake = on => {
+  try {
+    if (on && !wake && navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { wake = l }, () => {});
+    if (!on && wake) { wake.release(); wake = null }
+  } catch {}
+};
+// Time's up (or Done early): log the set in the exercise's unit, with the weight from the form if any.
+function holdLog(i, secs) {
+  const a = db.active, x = a.ex[i], h = a.hold;
+  a.hold = null; keepAwake(false);
+  if (!x || secs < 1) { save(); render(); return }
+  const wIn = document.querySelector(`form.log[data-i="${i}"] input[name=w]`);
+  const r = unit(x) === 'min' ? Math.max(1, Math.round(secs / 60)) : secs;
+  beep(); navigator.vibrate?.([200, 100, 200]);
+  logSet(i, { w: parseFloat(wIn?.value) || 0, r });
+  if (h && secs >= h.total) toast(`${unit(x) === 'min' ? mmss(secs) : `${secs} sec`} done`);
+}
+function holdTick() {
+  const a = db.active, h = a?.hold;
+  if (!h) return;
+  if (h.ready && Date.now() >= h.ready) { h.end = Date.now() + (h.left ?? h.total) * 1000; h.ready = null; h.left = null; save(); beep() }
+  const left = holdLeft(h);
+  if (h.end && !left) return holdLog(h.i, h.total);
+  const t = document.getElementById('hold');
+  if (!t) return;
+  t.textContent = h.ready ? Math.max(1, Math.ceil((h.ready - Date.now()) / 1000)) : mmss(left);
+  document.getElementById('holdlbl').textContent = h.ready ? 'Get ready' : /stretch/i.test(a.ex[h.i]?.n) ? 'Stretch' : unit(a.ex[h.i]) === 'min' ? 'Time' : 'Hold';
+  document.getElementById('holdring').setAttribute('stroke-dashoffset', HRING * (1 - left / h.total));
 }
 
 function stepper(name, val, d, label) {
@@ -589,7 +656,7 @@ function step(x, i) {
   const sg = u === 'reps' ? tip(x) : null, ls = x.sets.at(-1);
   const seed = ls ? adjust(ls, ls.f, e)
     : sg ? { w: sg.w || '', r: parseInt(sg.r) || '' }
-    : prev?.sets[c] || prev?.sets.at(-1) || { w: '', r: parseInt(x.t?.r) || '' };
+    : prev?.sets[c] || prev?.sets.at(-1) || { w: '', r: u === 'reps' ? parseInt(x.t?.r) || '' : timedNum(x.t?.r) };
   const prevTxt = j => (prev?.sets[j] ? `${lbs(prev.sets[j].w)} × ${prev.sets[j].r}` : '—');
   const n = nextEx(i), strong = done || (!goal(x) && c);
   return `
@@ -603,6 +670,7 @@ function step(x, i) {
   </div>
   ${!c && (x.off || gearNote(x.id)) ? `<div class="note-card warn">${icon('swap')}<p>${x.off ? 'You said this felt off last time.' : `${gearNote(x.id)}.`}</p><button class="chip-btn" data-act="swap" data-i="${i}">${x.off ? 'Try a swap' : 'Swap it'}</button></div>` : ''}
   ${sg ? coachCard(sg) : ''}
+  ${u !== 'reps' && !done ? holdCard(x, i, seed.r) : ''}
   <div class="set-table">
     <div class="st-head"><span>Set</span><span>Last time</span><span>${u === 'reps' ? 'lbs × reps' : `lbs × ${u}`}</span><span></span></div>
     <ol>${Array.from({ length: rows }, (_, j) => {
@@ -1365,6 +1433,24 @@ const act = {
     inp.value = Math.max(0, (parseFloat(inp.value) || 0) + +b.dataset.d) || '';
   },
   // Nudging the timer also becomes the default rest for next time.
+  'hold-go'(b) {
+    const a = db.active, i = +b.dataset.i, h = holdOf(i);
+    try { audio ||= new AudioContext(); audio.resume() } catch {}
+    a.rest = null;
+    a.hold = h ? { ...h, ready: Date.now() + READY * 1000 } : { i, total: +b.dataset.t, ready: Date.now() + READY * 1000 };
+    keepAwake(true); save(); render();
+  },
+  'hold-pause'(b) {
+    const h = holdOf(+b.dataset.i);
+    if (h) { h.left = h.ready ? (h.left ?? h.total) : holdLeft(h); h.end = h.ready = null }
+    keepAwake(false); save(); render();
+  },
+  'hold-reset'() { db.active.hold = null; keepAwake(false); save(); render() },
+  'hold-done'(b) { const h = holdOf(+b.dataset.i); if (h) holdLog(h.i, h.ready ? h.total - (h.left ?? h.total) : h.total - holdLeft(h)) },
+  'hold-adj'(b) {
+    const a = db.active, i = +b.dataset.i;
+    a.hold = { i, total: Math.min(3600, Math.max(5, +b.dataset.t + +b.dataset.d)) }; save(); render();
+  },
   rest(b) {
     const a = db.active, d = +b.dataset.d;
     if (!d) a.rest = null;
@@ -1595,6 +1681,7 @@ document.addEventListener('scroll', e => {
 // Offline or missing photo: show the grey tile instead of a broken-image icon.
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden' }, true);
 
+setInterval(holdTick, 250);
 setInterval(() => {
   const a = db.active, el = document.getElementById('elapsed');
   if (!a) return;
