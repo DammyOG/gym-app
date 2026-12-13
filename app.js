@@ -50,6 +50,9 @@ const fixQuiz = () => {
 };
 quiz = fixQuiz();
 let view = db.active ? 'workout' : 'home';
+// What each workout, routine and custom exercise looked like at the last save, so edits and deletions
+// can be told apart when this phone's data is combined with your account's (see sync.js).
+let seen = Sync.track(db);
 
 // iOS can lose a Home Screen app's last localStorage writes when the app is closed right after,
 // so every save is mirrored to IndexedDB, and whichever copy is newer wins at launch.
@@ -71,6 +74,11 @@ const idb = (() => {
 
 function save() {
   db.saved = Date.now();
+  seen = Sync.track(db, seen, db.saved);
+  keepHere();
+  Cloud.changed(); // signed in: also saves to your account a moment later
+}
+function keepHere() {
   const json = JSON.stringify(db);
   idb.put(json).catch(() => {});
   try { localStorage.setItem('rep', json) }
@@ -79,7 +87,7 @@ function save() {
 
 function restore() {
   navigator.storage?.persist?.().catch(() => {}); // asks the browser not to clear Rep's data to free space
-  idb.get().then(json => {
+  return idb.get().then(json => {
     const copy = json && JSON.parse(json);
     if (!copy) return idb.put(JSON.stringify(db)); // first launch of this version: start the mirror
     if ((copy.saved || 0) <= (db.saved || 0)) return;
@@ -87,6 +95,7 @@ function restore() {
     Object.assign(db, copy);
     db.routines ||= []; db.custom ||= []; db.workouts ||= [];
     quiz = fixQuiz();
+    seen = Sync.track(db);
     try { localStorage.setItem('rep', json) } catch {}
     if (view === 'home') { view = db.active ? 'workout' : 'home'; render() }
   }).catch(() => {});
@@ -178,6 +187,10 @@ const ICONS = {
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
   swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+  cloud: '<path d="M7.2 18.5h10.3a4 4 0 0 0 .6-7.96 6 6 0 0 0-11.5-1.4A4.7 4.7 0 0 0 7.2 18.5z"/>',
+  cloudok: '<path d="M7.2 18.5h10.3a4 4 0 0 0 .6-7.96 6 6 0 0 0-11.5-1.4A4.7 4.7 0 0 0 7.2 18.5z"/><path d="m9.5 13.2 2 2 3.6-3.8"/>',
+  user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
+  logout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/>',
 };
 const icon = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 
@@ -438,6 +451,7 @@ function home() {
   ${hero()}
   ${ciPrompt()}
   ${gearCard()}
+  ${acctCard()}
   ${!db.active && (db.routines.length || db.workouts.length) ? `<button class="row-card quick" data-act="start">
     <span class="tile">${icon('plus')}</span><span><b>Quick start</b><small>Empty workout, add as you go</small></span>${icon('chev', 'ic chev')}</button>` : ''}
   ${weekStrip()}
@@ -451,6 +465,13 @@ function home() {
        <button class="btn secondary" data-act="new-routine">${icon('plus')}Create a routine</button></div>`}
   ${!db.active && !db.routines.length && !db.workouts.length ? `<button class="btn quiet" data-act="start">Or start an empty workout</button>` : ''}
   ${tabbar()}`;
+}
+
+// Signed out (and accounts are set up): the way in to saving your progress.
+function acctCard() {
+  if (!Cloud.ready || Cloud.signedIn()) return '';
+  return `<button class="row-card acct" data-act="login"><span class="tile">${icon('cloud')}</span>
+    <span><b>Log in to save progress</b><small>Right now your workouts are only on this phone</small></span>${icon('chev', 'ic chev')}</button>`;
 }
 
 function tabbar() {
@@ -1283,6 +1304,7 @@ function settings() {
   const rest = db.restSec || 90;
   open(`
     <h2>Settings</h2>
+    ${acctGroup()}
     <section class="set-group">
       <div class="set-row"><span class="tile">${icon('timer')}</span><span><b>Rest timer</b><small>Starts after every set</small></span>
         <div class="mini-step"><button data-act="rest-def" data-d="-15" aria-label="Shorter rest">${icon('minus')}</button><b class="num" id="restdef">${mmss(rest)}</b><button data-act="rest-def" data-d="15" aria-label="Longer rest">${icon('plus')}</button></div></div>
@@ -1290,9 +1312,96 @@ function settings() {
       <button class="set-row" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.routines.length ? 'Get a new recommended plan' : 'Plan my week'}</b><small>From your days, goals and equipment</small></span>${icon('chev', 'ic chev')}</button>
       <button class="set-row" data-act="new-routine"><span class="tile">${icon('plus')}</span><span><b>New routine</b><small>Build one exercise by exercise</small></span>${icon('chev', 'ic chev')}</button>
     </section>
-    <p class="fine">Your routines and workouts are saved on this phone only.</p>
+    <p class="fine">${Cloud.signedIn() ? 'Your routines and workouts are saved on this phone and in your account.' : 'Your routines and workouts are saved on this phone only.'}</p>
     <p class="fine">Exercise data by <a href="https://repdb.co">RepDB (repdb.co)</a>, <a href="https://wger.de">wger.de</a>
       (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>) and <a href="https://github.com/yuhonas/free-exercise-db">free-exercise-db</a>.</p>`);
+}
+
+// --- account ---
+const ago = t => {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const iso = new Date(t).toISOString();
+  return dayKey(t) === dayKey(Date.now()) ? `at ${time(iso)}` : `on ${day(iso)}`;
+};
+function syncText(st = Cloud.state()) {
+  if (st.s === 'saving') return 'Saving…';
+  if (st.s === 'offline') return 'Offline. Saved on this phone for now.';
+  if (st.s === 'error') return st.msg;
+  return st.at ? `Saved to your account ${ago(st.at)}` : 'Saved to your account';
+}
+function acctGroup() {
+  if (!Cloud.ready) return '';
+  if (!Cloud.signedIn()) return `<section class="set-group">
+      <button class="set-row" data-act="login"><span class="tile acc">${icon('cloud')}</span><span><b>Log in to save progress</b><small>Keep your workouts and routines in an account</small></span>${icon('chev', 'ic chev')}</button>
+    </section>`;
+  const st = Cloud.state();
+  return `<section class="set-group">
+      <div class="set-row"><span class="tile acc">${icon(st.s === 'error' || st.s === 'offline' ? 'cloud' : 'cloudok')}</span>
+        <span class="who"><b>${esc(Cloud.email())}</b><small id="acct-status" class="${st.s === 'error' ? 'danger' : ''}">${esc(syncText(st))}</small></span>
+        <button class="chip-btn" data-act="sync-now">Sync</button></div>
+      <button class="set-row" data-act="logout"><span class="tile">${icon('logout')}</span><span><b class="danger">Log out</b><small>Your workouts stay on this phone</small></span></button>
+    </section>`;
+}
+// The sign-in sheet. One form for both, so your iPhone can fill in or suggest and remember the password.
+function loginSheet(mode = 'in') {
+  open(`<div class="auth">
+    <div class="auth-badge">${icon('cloud')}</div>
+    <h2 id="auth-h">${mode === 'new' ? 'Create your account' : 'Log in to save progress'}</h2>
+    <p class="muted">Your workouts, routines and settings are saved to your account, and come back on any phone you log in on. Everything already on this phone comes with you.</p>
+    <div class="seg auth-seg" role="group" aria-label="Log in or create an account">
+      <button type="button" data-act="auth-mode" data-v="in" aria-pressed="${mode === 'in'}">Log in</button>
+      <button type="button" data-act="auth-mode" data-v="new" aria-pressed="${mode === 'new'}">Create account</button>
+    </div>
+    <form id="auth" class="auth-form" data-mode="${mode}" novalidate>
+      <label class="field"><span>Email</span>
+        <input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="you@example.com" required></label>
+      <label class="field"><span>Password</span>
+        <span class="pw"><input name="pass" type="password" autocomplete="${mode === 'new' ? 'new-password' : 'current-password'}" minlength="6" placeholder="${mode === 'new' ? 'At least 6 characters' : 'Your password'}" required>
+        <button type="button" data-act="pw-show" aria-label="Show password">Show</button></span></label>
+      <p class="auth-err" id="autherr" role="alert"></p>
+      <button class="btn primary big" type="submit">${mode === 'new' ? 'Create account' : 'Log in'}</button>
+      <button type="button" class="btn quiet" data-act="pw-reset"${mode === 'new' ? ' hidden' : ''}>Forgot password?</button>
+    </form>
+  </div>`, 'auth-sheet');
+}
+function authMsg(text, ok = false) {
+  const el = document.getElementById('autherr');
+  if (el) { el.textContent = text; el.classList.toggle('ok', ok) }
+}
+function loggedIn(r, email) {
+  if (view === 'home') render();
+  open(`<div class="win">
+    <div class="win-badge">${icon('check')}</div>
+    <p class="eyebrow">You're logged in</p>
+    <h2>${r.saved ? 'Your progress is saved' : 'Almost there'}</h2>
+    <p class="muted auth-done">${r.saved
+      ? (r.added > 0
+        ? `Rep brought in ${plural(r.added, 'workout')} from your account, and everything from this phone is saved there too.`
+        : `Your workouts, routines and settings are saved to ${esc(email)}. Log in on any phone to pick up where you left off.`)
+      : `You're logged in as ${esc(email)}, but Rep couldn't save yet. ${esc(r.msg || '')} It'll keep trying, and your workouts are safe on this phone.`}</p>
+    <div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>
+  </div>`);
+}
+// A newer copy came from your account: take it in without interrupting what you're doing.
+function fromCloud(m) {
+  for (const k of Object.keys(db)) delete db[k];
+  Object.assign(db, m);
+  db.routines ||= []; db.custom ||= []; db.workouts ||= [];
+  if (!('active' in db)) db.active = null;
+  quiz = fixQuiz();
+  seen = Sync.track(db);
+  keepHere();
+  if (sheet.open || ['routine', 'picker', 'quiz'].includes(view) || document.activeElement?.matches('input, textarea')) return;
+  if (view === 'workout' && !db.active) view = 'home';
+  render();
+}
+function cloudStatus(st) {
+  const el = document.getElementById('acct-status');
+  if (!el) return;
+  el.textContent = syncText(st);
+  el.classList.toggle('danger', st.s === 'error');
 }
 
 // What changes next session, now that this one is in History: weights going up first.
@@ -1370,6 +1479,40 @@ const act = {
   back() { const to = pickFor; pickFor = null; picked = []; go(to) },
   home() { go('home') },
   settings() { settings() },
+  login() { loginSheet() },
+  'auth-mode'(b) {
+    const f = document.getElementById('auth'), m = b.dataset.v, create = m === 'new';
+    if (!f || f.dataset.mode === m) return;
+    f.dataset.mode = m;
+    document.querySelectorAll('.auth-seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    document.getElementById('auth-h').textContent = create ? 'Create your account' : 'Log in to save progress';
+    const pw = f.elements.pass;
+    pw.autocomplete = create ? 'new-password' : 'current-password';
+    pw.placeholder = create ? 'At least 6 characters' : 'Your password';
+    f.querySelector('[type=submit]').textContent = create ? 'Create account' : 'Log in';
+    f.querySelector('[data-act=pw-reset]').hidden = create;
+    authMsg('');
+  },
+  'pw-show'(b) {
+    const pw = b.previousElementSibling, show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password';
+    b.textContent = show ? 'Hide' : 'Show';
+    b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  },
+  async 'pw-reset'(b) {
+    const email = document.getElementById('auth')?.elements.email.value.trim();
+    if (!email) return authMsg('Enter your email above, then tap Forgot password again.');
+    b.disabled = true;
+    try { await Cloud.reset(email); authMsg(`If ${email} has an account, an email with a link to set a new password is on its way. Then come back here and log in.`, true) }
+    catch (err) { authMsg(Cloud.why(err)) }
+    b.disabled = false;
+  },
+  'sync-now'() { Cloud.sync().then(() => { if (sheet.open) cloudStatus(Cloud.state()) }) },
+  async logout() {
+    if (!await ask('Log out of your account?', 'Your workouts and routines stay on this phone. Log in again any time to keep saving them.', 'Log out', false)) return settings();
+    await Cloud.logOut();
+    render(); toast('Logged out. Your workouts are still here.');
+  },
   'new-routine'() { if (sheet.open) sheet.close(); draft = { name: '', days: [], ex: [] }; go('routine') },
   'edit-routine'(b) { draft = structuredClone(db.routines.find(r => r.id === b.dataset.id)); sheet.close(); go('routine') },
   routine(b) {
@@ -1676,6 +1819,18 @@ document.addEventListener('submit', e => {
     let c = db.custom.find(x => x.n.toLowerCase() === n.toLowerCase());
     if (!c) { db.custom.push(c = { id: 'custom-' + Date.now(), n }); save() }
     addEx([...picked.map(find).filter(Boolean), c]);
+  } else if (f.id === 'auth') {
+    const email = (d.get('email') || '').trim(), pass = d.get('pass') || '', create = f.dataset.mode === 'new';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg('Enter your email address.');
+    if (!pass) return authMsg('Enter your password.');
+    if (create && pass.length < 6) return authMsg('Use at least 6 characters for your password.');
+    const btn = f.querySelector('[type=submit]'), label = btn.textContent;
+    btn.disabled = true; authMsg('');
+    btn.innerHTML = `<span class="spin" aria-hidden="true"></span>${create ? 'Creating your account…' : 'Logging in…'}`;
+    Cloud.logIn(email, pass, create).then(r => loggedIn(r, email), err => {
+      btn.disabled = false; btn.textContent = label;
+      authMsg(Cloud.why(err));
+    });
   } else if (f.id === 'rf') {
     if (!draft.ex.length) return toast('Add at least one exercise');
     draft.name = draft.name.trim();
@@ -1726,7 +1881,13 @@ setInterval(() => {
 }, 1000);
 
 render();
-restore();
+// Your account, once this phone's own copy is loaded: brings in anything newer and keeps saving after that.
+restore().finally(() => Cloud.init({
+  get: () => db,
+  apply: fromCloud,
+  status: cloudStatus,
+  signedOut() { if (view === 'home' && !sheet.open) render() },
+}));
 // Sources merge in order; the first to claim a name keeps it, so saved free-exercise-db ids never change.
 const nameKey = n => n.toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
 function addExercises(list) {
