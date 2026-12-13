@@ -200,6 +200,24 @@ function nextUp() {
   }
   return null;
 }
+// Rest-day stretching: stretches for what you trained in the last 3 days first, then the rest of the body.
+// All are quiet floor or wall stretches, so they fit Gym, Home and Quiet home.
+const STRETCH_FOR = { quadriceps: 'All_Fours_Quad_Stretch', hamstrings: 'Hamstring_Stretch', glutes: 'Seated_Glute', calves: 'Calf_Stretch_Hands_Against_Wall',
+  chest: 'Dynamic_Chest_Stretch', shoulders: 'Seated_Front_Deltoid', lats: 'One_Arm_Against_Wall', 'middle back': 'One_Arm_Against_Wall', traps: 'One_Arm_Against_Wall',
+  biceps: 'Seated_Biceps', triceps: 'Triceps_Stretch', abdominals: 'Cat_Stretch', 'lower back': 'Cat_Stretch' };
+const STRETCH_ALL = ['Cat_Stretch', 'Hamstring_Stretch', 'All_Fours_Quad_Stretch', 'Seated_Glute', 'Dynamic_Chest_Stretch', 'One_Arm_Against_Wall', 'Seated_Front_Deltoid', 'Calf_Stretch_Hands_Against_Wall'];
+const isStretchDay = w => w?.kind === 'stretch';
+function stretchPlan() {
+  const since = Date.now() - 3 * 864e5, recent = [];
+  for (const w of db.workouts) {
+    if (new Date(w.start) < since) break;
+    if (isStretchDay(w)) continue;
+    for (const x of w.ex) for (const m of find(x.id)?.m || []) if (STRETCH_FOR[m]) recent.push(STRETCH_FOR[m]);
+  }
+  const ids = [...new Set([...recent, ...STRETCH_ALL])].slice(0, 7);
+  return [...ids, 'Childs_Pose'].map(id => ({ id, n: find(id)?.n || id.replace(/_/g, ' '), t: { s: 2, r: '30 sec' } }));
+}
+const stretchedToday = () => db.workouts.some(w => isStretchDay(w) && dayKey(w.start) === dayKey(new Date()));
 const whenText = k => (k === 1 ? 'tomorrow' : longDay((new Date().getDay() + k) % 7));
 
 function weekStrip() {
@@ -366,9 +384,11 @@ function hero() {
   }
   if (next) return `<section class="hero rest">
     <p class="eyebrow">${icon('moon')}Rest day</p>
-    <h2>Recover today</h2>
+    <h2>${stretchedToday() ? 'Stretched today' : 'Stretch and recover'}</h2>
+    <p class="meta">${stretchedToday() ? 'Nice. Rest up for the next one.' : `Suggested: ${plural(stretchPlan().length, 'stretch', 'stretches')} for what you trained lately · about ${stretchPlan().length * 1.5 | 0} min`}</p>
+    ${stretchedToday() ? '' : `<button class="btn primary big" data-act="stretch">${icon('play')}Start stretching</button>`}
     <p class="meta">Up next: <b>${esc(next.r.name)}</b>, ${whenText(next.k)} · ${plural(next.r.ex.length, 'exercise')}</p>
-    <button class="btn secondary big" data-act="run" data-id="${next.r.id}">${icon('play')}Do ${esc(next.r.name)} now</button>
+    <button class="btn ${stretchedToday() ? 'secondary big' : 'quiet'}" data-act="run" data-id="${next.r.id}">${stretchedToday() ? icon('play') : ''}Do ${esc(next.r.name)} now</button>
   </section>`;
   const steps = QUIZ.length + 2;
   return `<section class="hero intro">
@@ -947,7 +967,7 @@ function feelNote(w) {
 }
 // Home nudge for a recent workout that hasn't had its check-in.
 function ciPrompt() {
-  const w = db.workouts[0];
+  const w = db.workouts.find(w => !isStretchDay(w));
   if (db.active || !w || w.feel || w.noCheck || Date.now() - new Date(w.end || w.start) > 36 * 36e5) return '';
   return `<button class="row-card ci-prompt" data-act="checkin-open"><span class="tile on">${icon('sparkle')}</span>
     <span><b>How did ${esc(w.name || 'your workout')} feel?</b><small>Tell Rep so your next session is tuned</small></span>${icon('chev', 'ic chev')}</button>`;
@@ -1299,8 +1319,8 @@ function summary(w, prs) {
       <div><b class="num">${setCount(w)}</b><small>sets</small></div>
       <div><b class="num">${fmtNum(volume(w))}</b><small>lbs moved</small></div>
     </div>
-    <div id="checkin">${checkin(w)}</div>
-    <div id="nexttime">${nextTime(w)}</div>
+    ${isStretchDay(w) ? '' : `<div id="checkin">${checkin(w)}</div>
+    <div id="nexttime">${nextTime(w)}</div>`}
     ${prs.length ? `<h3 class="sheet-h">${icon('trophy')}New bests</h3><ul class="pr-list">${prs.map(p => `<li><b>${esc(p.n)}</b><span class="num">${p.w} lbs</span></li>`).join('')}</ul>` : ''}
     <ul class="win-list">${w.ex.map(x => `<li><span>${esc(x.n)}</span><small>${plural(x.sets.length, 'set')}</small></li>`).join('')}</ul>
     <div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>
@@ -1330,7 +1350,8 @@ function logSet(i, s) {
   // No rest after the very last set of the workout.
   if (!isDone(x) || nextEx(i) >= 0) {
     db.restSec ||= 90;
-    a.rest = Date.now() + db.restSec * 1000; a.restTotal = db.restSec;
+    const sec = isStretchDay(a) ? 15 : db.restSec; // short pause between stretches
+    a.rest = Date.now() + sec * 1000; a.restTotal = sec;
   }
   try { audio ||= new AudioContext(); audio.resume() } catch {}
   save(); render();
@@ -1364,6 +1385,12 @@ const act = {
         <button class="btn secondary big" data-act="edit-routine" data-id="${r.id}">Edit</button>
         <button class="btn primary big" data-act="run" data-id="${r.id}">${icon('play')}Start</button>
       </div>`);
+  },
+  stretch() {
+    if (db.active) { go('workout'); return toast('Finish this workout first') }
+    db.active = { start: new Date().toISOString(), name: 'Rest day stretch', kind: 'stretch', loc: defaultLoc(),
+      ex: stretchPlan().map(x => ({ ...x, sets: [] })) };
+    save(); go('workout');
   },
   run(b) {
     if (sheet.open) sheet.close();
@@ -1454,7 +1481,7 @@ const act = {
   rest(b) {
     const a = db.active, d = +b.dataset.d;
     if (!d) a.rest = null;
-    else { a.rest += d * 1000; a.restTotal = Math.max(a.restTotal + d, 1); db.restSec = Math.min(600, Math.max(15, (db.restSec || 90) + d)) }
+    else { a.rest += d * 1000; a.restTotal = Math.max(a.restTotal + d, 1); if (!isStretchDay(a)) db.restSec = Math.min(600, Math.max(15, (db.restSec || 90) + d)) }
     if (!restLeft()) a.rest = null;
     save(); render();
   },
@@ -1489,6 +1516,7 @@ const act = {
     a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, p, ...x }) => x);
     delete a.cur; delete a.rest; delete a.restTotal;
     a.end = new Date().toISOString();
+    if (isStretchDay(a)) a.noCheck = true; // nothing to tune from a stretch session
     db.workouts.unshift(a); db.active = null; save();
     ciAt = a.start;
     go('home'); summary(a, prs);
@@ -1571,7 +1599,7 @@ const act = {
     b.setAttribute('aria-pressed', on);
   },
   'checkin-open'() {
-    const w = db.workouts[0];
+    const w = db.workouts.find(w => !isStretchDay(w));
     ciAt = w.start;
     open(`<p class="eyebrow">${day(w.start, true)}</p>
       <h2>${esc(w.name || 'Workout')}</h2>
