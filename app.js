@@ -50,6 +50,7 @@ const fixQuiz = () => {
 };
 quiz = fixQuiz();
 let view = db.active ? 'workout' : 'home';
+let ids = idsOf(db); // what was here at the last save, so a deletion can be passed on to other devices
 
 // iOS can lose a Home Screen app's last localStorage writes when the app is closed right after,
 // so every save is mirrored to IndexedDB, and whichever copy is newer wins at launch.
@@ -71,10 +72,24 @@ const idb = (() => {
 
 function save() {
   db.saved = Date.now();
+  noteGone(db, ids, db.saved); ids = idsOf(db);
   const json = JSON.stringify(db);
   idb.put(json).catch(() => {});
   try { localStorage.setItem('rep', json) }
   catch { toast("Couldn't save. Storage for Rep on this phone is full.") }
+  syncSoon();
+}
+
+// Takes in a copy merged with the account's. Screens in the middle of something are left alone.
+function adopt(copy) {
+  for (const k of Object.keys(db)) delete db[k];
+  Object.assign(db, copy);
+  db.routines ||= []; db.custom ||= []; db.workouts ||= [];
+  quiz = fixQuiz(); ids = idsOf(db);
+  const json = JSON.stringify(db);
+  idb.put(json).catch(() => {});
+  try { localStorage.setItem('rep', json) } catch {}
+  if (!sheet.open && (view === 'home' || view === 'history')) render();
 }
 
 function restore() {
@@ -86,10 +101,10 @@ function restore() {
     for (const k of Object.keys(db)) delete db[k];
     Object.assign(db, copy);
     db.routines ||= []; db.custom ||= []; db.workouts ||= [];
-    quiz = fixQuiz();
+    quiz = fixQuiz(); ids = idsOf(db);
     try { localStorage.setItem('rep', json) } catch {}
     if (view === 'home') { view = db.active ? 'workout' : 'home'; render() }
-  }).catch(() => {});
+  }).catch(() => {}).then(() => syncNow());
 }
 
 // --- helpers ---
@@ -178,6 +193,7 @@ const ICONS = {
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
   swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+  cloud: '<path d="M7 18.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 10a4.25 4.25 0 0 1 .5 8.5z"/>',
 };
 const icon = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 
@@ -1279,10 +1295,32 @@ const gearSummary = () => {
   const extra = KIT_OPTS.filter(([v]) => k.includes(v)).map(([, l]) => l.replace(/^An? /, '').toLowerCase());
   return `${e === 'db' ? 'Dumbbells' : 'Bodyweight'}${extra.length ? `, ${nameList(extra)}` : ', nothing else'}`;
 };
+// The account screen: a sign-in form, or who is signed in and when this phone last synced.
+function acctSheet() {
+  if (acct.token) return open(`<div class="ask">
+    <h2>Signed in as ${esc(acct.username)}</h2><p class="muted" id="acct-state">${esc(acctLine())}</p>
+    <div class="ask-btns"><button class="btn primary big" data-act="sync-now">Sync now</button>
+    <button class="btn secondary big" data-act="sign-out">Sign out</button></div>
+    <p class="fine">Signing out keeps everything that is on this phone.</p></div>`, 'small');
+  open(`<form id="acct" class="acct">
+    <h2>Sign in to sync</h2>
+    <p class="muted">Your routines and workouts are saved to your account, so they follow you to another phone or a new address for Rep.</p>
+    <label class="field"><span>Username</span><input name="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required minlength="3" maxlength="24"></label>
+    <label class="field"><span>Password</span><input name="p" type="password" autocomplete="current-password" required minlength="8" maxlength="200"></label>
+    <p class="acct-msg" id="acct-msg" role="alert" hidden></p>
+    <div class="ask-btns"><button class="btn primary big" name="mode" value="login">Sign in</button>
+    <button class="btn secondary big" name="mode" value="signup">Create account</button></div>
+    <p class="fine">Passwords need at least 8 characters. There is no email on the account, so a forgotten password can only be reset by Dami.</p>
+  </form>`);
+}
+
 function settings() {
   const rest = db.restSec || 90;
   open(`
     <h2>Settings</h2>
+    <section class="set-group">
+      <button class="set-row" data-act="acct"><span class="tile">${icon('cloud')}</span><span><b>${acct.token ? `Signed in as ${esc(acct.username)}` : 'Sign in to sync'}</b><small${acct.token ? ' id="acct-state"' : ''}>${acct.token ? esc(acctLine()) : 'Keep your workouts on every device'}</small></span>${icon('chev', 'ic chev')}</button>
+    </section>
     <section class="set-group">
       <div class="set-row"><span class="tile">${icon('timer')}</span><span><b>Rest timer</b><small>Starts after every set</small></span>
         <div class="mini-step"><button data-act="rest-def" data-d="-15" aria-label="Shorter rest">${icon('minus')}</button><b class="num" id="restdef">${mmss(rest)}</b><button data-act="rest-def" data-d="15" aria-label="Longer rest">${icon('plus')}</button></div></div>
@@ -1290,7 +1328,7 @@ function settings() {
       <button class="set-row" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.routines.length ? 'Get a new recommended plan' : 'Plan my week'}</b><small>From your days, goals and equipment</small></span>${icon('chev', 'ic chev')}</button>
       <button class="set-row" data-act="new-routine"><span class="tile">${icon('plus')}</span><span><b>New routine</b><small>Build one exercise by exercise</small></span>${icon('chev', 'ic chev')}</button>
     </section>
-    <p class="fine">Your routines and workouts are saved on this phone only.</p>
+    <p class="fine">${acct.token ? 'Your routines and workouts are saved on this phone and to your account.' : 'Your routines and workouts are saved on this phone only.'}</p>
     <p class="fine">Exercise data by <a href="https://repdb.co">RepDB (repdb.co)</a>, <a href="https://wger.de">wger.de</a>
       (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>) and <a href="https://github.com/yuhonas/free-exercise-db">free-exercise-db</a>.</p>`);
 }
@@ -1370,6 +1408,9 @@ const act = {
   back() { const to = pickFor; pickFor = null; picked = []; go(to) },
   home() { go('home') },
   settings() { settings() },
+  acct() { acctSheet() },
+  async 'sync-now'(b) { b.disabled = true; const msg = await syncNow(); b.disabled = false; toast(msg || 'Everything is synced') },
+  'sign-out'() { signOut(); sheet.close(); toast('Signed out') },
   'new-routine'() { if (sheet.open) sheet.close(); draft = { name: '', days: [], ex: [] }; go('routine') },
   'edit-routine'(b) { draft = structuredClone(db.routines.find(r => r.id === b.dataset.id)); sheet.close(); go('routine') },
   routine(b) {
@@ -1683,6 +1724,15 @@ document.addEventListener('submit', e => {
     const i = db.routines.findIndex(r => r.id === draft.id);
     if (i < 0) db.routines.push({ ...draft, id: 'r' + Date.now() }); else db.routines[i] = draft;
     save(); go('home'); toast('Routine saved');
+  } else if (f.id === 'acct') {
+    const btns = f.querySelectorAll('button[name]'), msg = document.getElementById('acct-msg');
+    btns.forEach(b => { b.disabled = true });
+    msg.hidden = true;
+    signIn(e.submitter?.value === 'signup' ? 'signup' : 'login', d.get('u').trim(), d.get('p')).then(err => {
+      if (acct.token) { sheet.close(); return toast(err || `Signed in as ${acct.username}`) }
+      btns.forEach(b => { b.disabled = false });
+      msg.textContent = err; msg.hidden = false;
+    });
   }
 });
 

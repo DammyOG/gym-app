@@ -1,0 +1,261 @@
+// Rep's sync server: user logins and one saved copy of each person's Rep data.
+// Plain Node (22.5+), no packages. Data lives in one SQLite file.
+//
+//   node server/server.mjs
+//
+// Settings (environment):
+//   PORT             4002
+//   REP_DATA_DIR     ./data next to this file
+//   ALLOWED_ORIGINS  comma-separated sites allowed to call it from a browser
+//   MAX_USERS        50   (sign-up stops there; see admin.mjs to close it sooner)
+//
+// It listens on this machine only (127.0.0.1). Whatever puts it on the
+// internet (Tailscale Funnel, a reverse proxy) sits in front and passes the
+// caller's address in X-Forwarded-For, which the attempt limits rely on.
+import { createServer } from 'node:http';
+import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MAX_DATA = 2 * 1024 * 1024;         // one person's saved data
+const SESSION_DAYS = 180;
+const USERNAME = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
+
+export function openDb(dir) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(resolve(dir, 'rep.db'));
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, hash BLOB NOT NULL,
+      created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created INTEGER NOT NULL, seen INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS data (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      rev INTEGER NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `);
+  return db;
+}
+
+const kdf = (password, salt) => new Promise((res, rej) =>
+  scrypt(password.normalize('NFKC'), salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (e, k) => (e ? rej(e) : res(k))));
+export async function hashPassword(password) {
+  const salt = randomBytes(16);
+  return { salt, hash: await kdf(password, salt) };
+}
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+
+// So many tries per key in a window; over that, wait.
+export function limiter(max, windowMs, now = Date.now) {
+  const hits = new Map();
+  return {
+    over(key) {
+      const t = now(), list = (hits.get(key) || []).filter((x) => t - x < windowMs);
+      hits.set(key, list);
+      if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((x) => t - x < windowMs)) hits.delete(k);
+      return list.length >= max;
+    },
+    hit(key) { (hits.get(key) || hits.set(key, []).get(key)).push(now()); },
+  };
+}
+
+export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now }) {
+  const db = openDb(dir);
+  const q = {
+    user: db.prepare('SELECT * FROM users WHERE username = ?'),
+    count: db.prepare('SELECT COUNT(*) AS n FROM users'),
+    addUser: db.prepare('INSERT INTO users (username, salt, hash, created) VALUES (?, ?, ?, ?)'),
+    addSession: db.prepare('INSERT INTO sessions (token_hash, user_id, created, seen) VALUES (?, ?, ?, ?)'),
+    session: db.prepare('SELECT s.user_id, s.seen, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?'),
+    touch: db.prepare('UPDATE sessions SET seen = ? WHERE token_hash = ?'),
+    dropSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
+    dropSessions: db.prepare('DELETE FROM sessions WHERE user_id = ?'),
+    dropOld: db.prepare('DELETE FROM sessions WHERE seen < ?'),
+    getData: db.prepare('SELECT rev, body, updated FROM data WHERE user_id = ?'),
+    putData: db.prepare(`INSERT INTO data (user_id, rev, body, updated) VALUES (?, 1, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET rev = rev + 1, body = excluded.body, updated = excluded.updated`),
+    setPass: db.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?'),
+    dropUser: db.prepare('DELETE FROM users WHERE id = ?'),
+    setting: db.prepare('SELECT value FROM settings WHERE key = ?'),
+  };
+  const signupsOpen = () => q.setting.get('signups')?.value !== 'closed';
+  const decoy = hashPassword('not a real password');   // same work for names that don't exist
+
+  const signupLimit = limiter(3, 60 * 60 * 1000, now);       // new accounts per address per hour
+  const loginIpLimit = limiter(20, 15 * 60 * 1000, now);     // wrong passwords per address
+  const loginUserLimit = limiter(8, 15 * 60 * 1000, now);    // wrong passwords per username
+  const requestLimit = limiter(240, 60 * 1000, now);         // everything, per address per minute
+
+  const fail = (status, error, message) => ({ status, body: { error, message } });
+  const newSession = (userId) => {
+    const token = randomBytes(32).toString('base64url');
+    q.addSession.run(sha(token), userId, now(), now());
+    return token;
+  };
+  const whoami = (req) => {
+    const m = /^Bearer ([A-Za-z0-9_-]{20,})$/.exec(req.headers.authorization || '');
+    if (!m) return null;
+    const h = sha(m[1]), s = q.session.get(h);
+    if (!s || now() - s.seen > SESSION_DAYS * 86400e3) return null;
+    if (now() - s.seen > 3600e3) q.touch.run(now(), h);
+    return { id: s.user_id, username: s.username, tokenHash: h };
+  };
+  const creds = (b) => {
+    const username = String(b?.username ?? '').trim().toLowerCase(), password = String(b?.password ?? '');
+    if (!USERNAME.test(username)) return { bad: fail(400, 'bad_username', 'Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore.') };
+    if (password.length < 8 || password.length > 200) return { bad: fail(400, 'bad_password', 'Passwords need at least 8 characters.') };
+    return { username, password };
+  };
+
+  const routes = {
+    'GET /health': async () => ({ status: 200, body: { ok: true, signups: signupsOpen() && q.count.get().n < maxUsers } }),
+
+    'POST /signup': async (req, body, ip) => {
+      if (!signupsOpen()) return fail(403, 'signups_closed', 'New accounts are closed right now. Ask Dami for one.');
+      if (signupLimit.over(ip)) return fail(429, 'slow_down', 'Too many new accounts from here. Try again in an hour.');
+      const c = creds(body);
+      if (c.bad) return c.bad;
+      if (q.count.get().n >= maxUsers) return fail(403, 'full', 'No more accounts can be made right now. Ask Dami.');
+      if (q.user.get(c.username)) return fail(409, 'taken', 'That username is taken.');
+      signupLimit.hit(ip);
+      const { salt, hash } = await hashPassword(c.password);
+      let id;
+      try { id = q.addUser.run(c.username, salt, hash, now()).lastInsertRowid; }
+      catch { return fail(409, 'taken', 'That username is taken.'); }
+      return { status: 201, body: { token: newSession(id), username: c.username } };
+    },
+
+    'POST /login': async (req, body, ip) => {
+      const username = String(body?.username ?? '').trim().toLowerCase(), password = String(body?.password ?? '');
+      if (loginIpLimit.over(ip) || loginUserLimit.over(username)) return fail(429, 'slow_down', 'Too many tries. Wait 15 minutes and try again.');
+      const u = USERNAME.test(username) ? q.user.get(username) : null;
+      const want = u || await decoy;
+      const got = await kdf(password.slice(0, 200), want.salt);
+      if (!u || !timingSafeEqual(got, Buffer.from(want.hash))) {
+        loginIpLimit.hit(ip); loginUserLimit.hit(username);
+        return fail(401, 'wrong', 'Wrong username or password.');
+      }
+      q.dropOld.run(now() - SESSION_DAYS * 86400e3);
+      return { status: 200, body: { token: newSession(u.id), username: u.username } };
+    },
+
+    'POST /logout': async (req) => {
+      const me = whoami(req);
+      if (me) q.dropSession.run(me.tokenHash);
+      return { status: 200, body: { ok: true } };
+    },
+
+    'GET /data': async (req) => {
+      const me = whoami(req);
+      if (!me) return fail(401, 'signed_out', 'Sign in again.');
+      const d = q.getData.get(me.id);
+      return { status: 200, body: d ? { rev: d.rev, updated: d.updated, data: JSON.parse(d.body) } : { rev: 0, updated: null, data: null } };
+    },
+
+    // Saves only if the caller has seen the latest copy (baseRev); otherwise it
+    // gets that copy back to merge and try again, so two phones never overwrite each other.
+    'PUT /data': async (req, body) => {
+      const me = whoami(req);
+      if (!me) return fail(401, 'signed_out', 'Sign in again.');
+      const data = body?.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return fail(400, 'bad_data', 'Nothing to save.');
+      const d = q.getData.get(me.id), rev = d?.rev || 0;
+      if (body.baseRev !== rev) return { status: 409, body: { error: 'stale', rev, updated: d?.updated ?? null, data: d ? JSON.parse(d.body) : null } };
+      q.putData.run(me.id, JSON.stringify(data), now());
+      return { status: 200, body: { rev: rev + 1 } };
+    },
+
+    'POST /password': async (req, body, ip) => {
+      const me = whoami(req);
+      if (!me) return fail(401, 'signed_out', 'Sign in again.');
+      if (loginIpLimit.over(ip) || loginUserLimit.over(me.username)) return fail(429, 'slow_down', 'Too many tries. Wait 15 minutes and try again.');
+      const u = q.user.get(me.username), next = String(body?.next ?? '');
+      if (!timingSafeEqual(await kdf(String(body?.current ?? '').slice(0, 200), u.salt), Buffer.from(u.hash))) {
+        loginIpLimit.hit(ip); loginUserLimit.hit(me.username);
+        return fail(401, 'wrong', 'That is not your current password.');
+      }
+      if (next.length < 8 || next.length > 200) return fail(400, 'bad_password', 'Passwords need at least 8 characters.');
+      const { salt, hash } = await hashPassword(next);
+      q.setPass.run(salt, hash, me.id);
+      q.dropSessions.run(me.id);                       // signs out every other device
+      return { status: 200, body: { token: newSession(me.id), username: me.username } };
+    },
+
+    'DELETE /account': async (req, body, ip) => {
+      const me = whoami(req);
+      if (!me) return fail(401, 'signed_out', 'Sign in again.');
+      if (loginIpLimit.over(ip) || loginUserLimit.over(me.username)) return fail(429, 'slow_down', 'Too many tries. Wait 15 minutes and try again.');
+      const u = q.user.get(me.username);
+      if (!timingSafeEqual(await kdf(String(body?.password ?? '').slice(0, 200), u.salt), Buffer.from(u.hash))) {
+        loginIpLimit.hit(ip); loginUserLimit.hit(me.username);
+        return fail(401, 'wrong', 'Wrong password.');
+      }
+      q.dropUser.run(me.id);
+      return { status: 200, body: { ok: true } };
+    },
+  };
+
+  // Reads a JSON body up to max bytes. Past that it stops keeping the data but
+  // lets the upload finish (within reason) so the caller gets a clear answer
+  // instead of a dropped connection.
+  const readBody = (req, max) => new Promise((res, rej) => {
+    let size = 0, over = false; const parts = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > max) { over = true; parts.length = 0; if (size > max * 4) req.destroy(); } else if (!over) parts.push(c);
+    });
+    req.on('end', () => {
+      if (over) return rej(Object.assign(new Error('too big'), { status: 413 }));
+      try { res(parts.length ? JSON.parse(Buffer.concat(parts).toString('utf8')) : null); } catch { rej(Object.assign(new Error('bad json'), { status: 400 })); }
+    });
+    req.on('error', rej); req.on('close', () => { if (!req.complete) rej(Object.assign(new Error('gone'), { status: 400 })); });
+  });
+
+  async function handle(req, res) {
+    const origin = req.headers.origin, path = new URL(req.url, 'http://x').pathname;
+    const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    if (origin && origins.includes(origin)) {
+      Object.assign(headers, { 'access-control-allow-origin': origin, vary: 'Origin',
+        'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-max-age': '86400' });
+    }
+    const send = (status, body) => { res.writeHead(status, headers); res.end(body === undefined ? '' : JSON.stringify(body)); };
+    if (req.method === 'OPTIONS') return send(204);
+    // The proxy in front adds the caller's address last; anything before it was sent by the caller.
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').at(-1).trim();
+    if (requestLimit.over(ip)) return send(429, { error: 'slow_down', message: 'Too many requests. Try again in a minute.' });
+    requestLimit.hit(ip);
+    const route = routes[`${req.method} ${path}`];
+    if (!route) return send(404, { error: 'not_found' });
+    try {
+      const body = req.method === 'GET' ? null : await readBody(req, path === '/data' ? MAX_DATA + 4096 : 4096);
+      const out = await route(req, body, ip);
+      send(out.status, out.body);
+    } catch (e) {
+      if (e.status === 413) return send(413, { error: 'too_big', message: 'That is more data than one account can hold.' });
+      if (e.status === 400) return send(400, { error: 'bad_json' });
+      console.error(new Date().toISOString(), req.method, path, e);
+      send(500, { error: 'server' });
+    }
+  }
+  return { handle, db, close: () => db.close() };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  const port = Number(process.env.PORT || 4002);
+  const app = createApp({
+    dir: process.env.REP_DATA_DIR || resolve(HERE, 'data'),
+    origins: (process.env.ALLOWED_ORIGINS || 'https://dammyog.github.io,https://rep.dammyog.net').split(',').map((s) => s.trim()).filter(Boolean),
+    maxUsers: Number(process.env.MAX_USERS || 50),
+  });
+  const server = createServer(app.handle);
+  server.requestTimeout = 30000; server.headersTimeout = 15000;
+  server.listen(port, '127.0.0.1', () => console.log(`Rep sync listening on 127.0.0.1:${port}`));
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close(() => { app.close(); process.exit(0); }));
+}
