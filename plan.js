@@ -278,4 +278,26 @@ function alternatives(id, equip = 'gym', kit = []) {
 
 const splitLabel = (n, alt, pick, equip) => SPLITS[splitKey(n, pick, equip, alt)].label;
 
-if (typeof module !== 'undefined') module.exports = { buildPlan, PATTERNS, ALTS, STRETCH, CARDIO, SPLITS, DAY, BEST, splitsFor, splitKey, options, alternatives, patternsOf, choose, fits, needOf, NEEDS, KIT };
+// --- the week as a rolling queue ---
+// Your days say when you train; the queue says what. Every (day, routine) pair in week order, Monday first,
+// repeats forever, so a missed day pushes each workout back to the next training day instead of dropping it.
+const sameRoutine = (w, r) => (w.rid ? w.rid === r.id : w.name === r.name);
+const cycleOf = routines => [1, 2, 3, 4, 5, 6, 0].flatMap(wd => routines.filter(r => r.days.includes(wd)).map(r => ({ r, wd })));
+// workouts: newest first. Returns the cycle and i, the slot to do next: the one after the last routine you did.
+// A routine that sits on several days is placed by what you did before it (the longest run of history that fits).
+function queuePos(routines, workouts) {
+  const cycle = cycleOf(routines), n = cycle.length, past = [];
+  for (const w of workouts) {
+    const s = cycle.find(s => sameRoutine(w, s.r));
+    if (s && past.push(s.r) === n) break;
+  }
+  let last = -1, fit = 0;
+  for (let i = 0; i < n; i++) {
+    let len = 0;
+    while (len < past.length && cycle[((i - len) % n + n) % n].r === past[len]) len++;
+    if (len > fit) { last = i; fit = len }
+  }
+  return { cycle, i: n ? (last + 1) % n : 0 };
+}
+
+if (typeof module !== 'undefined') module.exports = { queuePos, cycleOf, buildPlan, PATTERNS, ALTS, STRETCH, CARDIO, SPLITS, DAY, BEST, splitsFor, splitKey, options, alternatives, patternsOf, choose, fits, needOf, NEEDS, KIT };
