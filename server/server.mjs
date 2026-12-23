@@ -26,6 +26,7 @@ const USERNAME = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
 
 export function openDb(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  process.umask(0o077);                        // the database files are readable by this user only
   const db = new DatabaseSync(resolve(dir, 'rep.db'));
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -226,6 +227,9 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now }) 
         'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-max-age': '86400' });
     }
     const send = (status, body) => { res.writeHead(status, headers); res.end(body === undefined ? '' : JSON.stringify(body)); };
+    // A browser always says which site a cross-site call comes from. Sites not on the list are
+    // turned away before anything runs, not just kept from reading the answer.
+    if (origin && !origins.includes(origin)) return send(403, { error: 'origin', message: 'This site may not use the Rep sync server.' });
     if (req.method === 'OPTIONS') return send(204);
     // The proxy in front adds the caller's address last; anything before it was sent by the caller.
     const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').at(-1).trim();
@@ -233,8 +237,12 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now }) 
     requestLimit.hit(ip);
     const route = routes[`${req.method} ${path}`];
     if (!route) return send(404, { error: 'not_found' });
+    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : 4096;
+    if (length > max) return send(413, { error: 'too_big', message: 'That is more data than one account can hold.' });
+    // JSON only: a plain web form on another site cannot send that without asking first.
+    if (length && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(415, { error: 'not_json' });
     try {
-      const body = req.method === 'GET' ? null : await readBody(req, path === '/data' ? MAX_DATA + 4096 : 4096);
+      const body = req.method === 'GET' ? null : await readBody(req, max);
       const out = await route(req, body, ip);
       send(out.status, out.body);
     } catch (e) {

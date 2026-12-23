@@ -6,7 +6,9 @@
 //   node server/admin.mjs add <username>        make an account (asks for a password)
 //   node server/admin.mjs password <username>   set a new password (asks for it), signs them out everywhere
 //   node server/admin.mjs remove <username>     delete an account and its data
+//   node server/admin.mjs backup [folder]       save a dated copy of the database (default ../backups), keeping the last 30
 import { dirname, resolve } from 'node:path';
+import { mkdirSync, readdirSync, unlinkSync, statSync, chmodSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { openDb, hashPassword } from './server.mjs';
 
@@ -66,8 +68,20 @@ if (cmd === 'users') {
   const u = user(arg);
   db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
   console.log(`Removed ${u.username} and their saved data.`);
+} else if (cmd === 'backup') {
+  // VACUUM INTO writes a complete, consistent copy even while the server is running.
+  const to = resolve(arg || process.env.REP_BACKUP_DIR || resolve(dir, '..', 'backups'));
+  mkdirSync(to, { recursive: true, mode: 0o700 });
+  const d = new Date(), stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const file = resolve(to, `rep-${stamp}.db`);
+  try { unlinkSync(file); } catch {}
+  db.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
+  chmodSync(file, 0o600);
+  const kept = readdirSync(to).filter((f) => /^rep-\d{4}-\d\d-\d\d\.db$/.test(f)).sort();
+  for (const old of kept.slice(0, -30)) unlinkSync(resolve(to, old));
+  console.log(`Saved ${file} (${Math.round(statSync(file).size / 1024)} KB, ${db.prepare('SELECT COUNT(*) AS n FROM users').get().n} accounts). ${Math.min(kept.length, 30)} backups kept.`);
 } else {
-  console.log('Usage: node server/admin.mjs users | signups open|closed | add <username> | password <username> | remove <username>');
+  console.log('Usage: node server/admin.mjs users | signups open|closed | add <username> | password <username> | remove <username> | backup [folder]');
   process.exitCode = cmd ? 1 : 0;
 }
 db.close();

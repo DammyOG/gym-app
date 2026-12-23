@@ -108,11 +108,30 @@ test('sessions end, oversize data is refused, only listed sites get browser acce
   const ok = await s.call('GET', '/health', null, null, { origin: 'https://rep.example' });
   assert.equal(ok.headers.get('access-control-allow-origin'), 'https://rep.example');
   const no = await s.call('GET', '/health', null, null, { origin: 'https://evil.example' });
-  assert.equal(no.headers.get('access-control-allow-origin'), null);
+  assert.equal(no.status, 403); assert.equal(no.headers.get('access-control-allow-origin'), null);
+  assert.equal((await s.call('POST', '/login', { username: 'dami', password: 'correct horse' }, null, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await s.call('OPTIONS', '/data', null, null, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await s.call('POST', '/login', { username: 'dami', password: 'correct horse' }, null, { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await s.call('POST', '/login', { username: 'dami', password: 'x'.repeat(5000) })).status, 413);
   assert.equal((await s.call('POST', '/logout', null, token)).status, 200);
   assert.equal((await s.call('GET', '/data', null, token)).status, 401);
   const t2 = (await s.call('POST', '/login', { username: 'dami', password: 'correct horse' })).body.token;
   s.tick(181 * 86400e3);
   assert.equal((await s.call('GET', '/data', null, t2)).status, 401);
+  await s.stop();
+});
+
+test('passwords are stored only as a salted scrypt hash, and session keys only as a hash', async () => {
+  const s = await start();
+  const a = (await s.call('POST', '/signup', { username: 'one', password: 'same password' })).body.token;
+  await s.call('POST', '/signup', { username: 'two', password: 'same password' });
+  const rows = s.app.db.prepare('SELECT salt, hash FROM users ORDER BY id').all();
+  assert.equal(rows[0].salt.length, 16); assert.equal(rows[0].hash.length, 32);
+  assert.notDeepEqual(rows[0].salt, rows[1].salt);
+  assert.notDeepEqual(rows[0].hash, rows[1].hash, 'the same password gives different hashes');
+  const { scryptSync } = await import('node:crypto');
+  assert.deepEqual(Buffer.from(rows[0].hash), scryptSync('same password', rows[0].salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }));
+  const dump = JSON.stringify(s.app.db.prepare('SELECT * FROM users').all().concat(s.app.db.prepare('SELECT * FROM sessions').all()), (k, v) => (v instanceof Uint8Array ? Buffer.from(v).toString('latin1') : v));
+  assert.ok(!dump.includes('same password') && !dump.includes(a));
   await s.stop();
 });
