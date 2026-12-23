@@ -1,0 +1,15 @@
+[Unit]
+Description=Rep sync server (logins and saved workouts)
+After=network.target
+
+[Service]
+ExecStart=/home/dammyog/.nvm/versions/node/v24.18.0/bin/node %h/homelab/rep-sync/server.mjs
+Environment=PORT=4002
+Environment=REP_DATA_DIR=%h/homelab/rep-sync/data
+Environment=ALLOWED_ORIGINS=https://dammyog.github.io,https://rep.dammyog.net
+Environment=NODE_NO_WARNINGS=1
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

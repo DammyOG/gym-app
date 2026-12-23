@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the Rep sync database
+
+[Service]
+Type=oneshot
+Environment=NODE_NO_WARNINGS=1
+Environment=REP_DATA_DIR=%h/homelab/rep-sync/data
+ExecStart=/home/dammyog/.nvm/versions/node/v24.18.0/bin/node %h/homelab/rep-sync/admin.mjs backup %h/homelab/rep-sync-backups

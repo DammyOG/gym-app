@@ -107,4 +107,14 @@ assert.strictEqual(nextOf([A2, B], [A2]), B);
 assert.strictEqual(nextOf([A2, B], [A2, B, A2]), A2, 'A after B is the Friday A, so Monday A is next');
 assert.strictEqual(nextOf([A2, B], [A2, A2, B]), B);
 assert.strictEqual(nextOf([{ id: 'x', name: 'X', days: [] }], []), undefined, 'routines with no days are not queued');
+// Missed days, catching up and extras, one after another, across two weeks (newest first).
+const did = []; const go = r => { did.unshift(r); return nextOf([A, B, C], did) };
+assert.strictEqual(go(A), B); assert.strictEqual(go(B), C, 'Wednesday done on Friday: Friday waits for Monday');
+assert.strictEqual(go(C), A, 'and the new week carries on from there'); assert.strictEqual(go(A), B);
+assert.strictEqual(go(A), B, 'doing one again as an extra repeats nothing after it');
+// Signing in on another phone: the place comes from the workouts, so an older copy can't move it back.
+const { mergeDb } = require('./sync.js');
+const log = (r, d) => ({ start: `2026-12-${d}T22:00:00.000Z`, rid: r.id, name: r.name, ex: [] });
+const now = { saved: 9, routines: [A, B, C], workouts: [log(B, 18), log(A, 14)] }, old = { saved: 5, routines: [A, B, C], workouts: [log(A, 14)] };
+for (const m of [mergeDb(now, old), mergeDb(old, now), mergeDb({ ...now, saved: 1 }, old)]) { const q = queuePos(m.routines, m.workouts); assert.strictEqual(q.cycle[q.i].r, C) }
 console.log(`ok: ${plans} plans`);
