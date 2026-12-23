@@ -90,4 +90,31 @@ assert(alternatives('Dumbbell_Bench_Press', 'db').every(id => !/Barbell|Machine|
 const sq = alternatives('Barbell_Squat', 'gym');
 assert(sq.includes('Smith_Machine_Squat') && sq.indexOf('Smith_Machine_Squat') < sq.indexOf('Hack_Squat'), 'swap order');
 assert(alternatives('Incline_Dumbbell_Press', 'db').includes('Dumbbell_Floor_Press'), 'no chest swaps at home');
+
+// The rolling queue: the next workout is the one after the last you did, whatever day it is.
+const { queuePos } = require('./plan.js');
+const A = { id: 'a', name: 'A', days: [1] }, B = { id: 'b', name: 'B', days: [3] }, C = { id: 'c', name: 'C', days: [5] };
+const nextOf = (rs, did) => { const q = queuePos(rs, did.map(r => ({ rid: r.id, name: r.name }))); return q.cycle[q.i]?.r };
+assert.strictEqual(nextOf([C, A, B], []), A, 'a new plan starts at the first day of the week');
+assert.strictEqual(nextOf([A, B, C], [A]), B, 'a skipped day is not dropped');
+assert.strictEqual(nextOf([A, B, C], [B, A]), C);
+assert.strictEqual(nextOf([A, B, C], [C, B, A]), A, 'the queue rolls into the next week');
+assert.strictEqual(nextOf([A, B, C], [C, A]), A, 'out of order: carry on from the one you did');
+assert.strictEqual(queuePos([A, B, C], [{ name: 'Rest day stretch' }, { name: 'B' }, { rid: 'a', name: 'A' }]).i, 2, 'extras do not move the queue; old workouts match by name');
+// A routine on two days is placed by what came before it.
+const A2 = { id: 'a', name: 'A', days: [1, 5] };
+assert.strictEqual(nextOf([A2, B], [A2]), B);
+assert.strictEqual(nextOf([A2, B], [A2, B, A2]), A2, 'A after B is the Friday A, so Monday A is next');
+assert.strictEqual(nextOf([A2, B], [A2, A2, B]), B);
+assert.strictEqual(nextOf([{ id: 'x', name: 'X', days: [] }], []), undefined, 'routines with no days are not queued');
+// Missed days, catching up and extras, one after another, across two weeks (newest first).
+const did = []; const go = r => { did.unshift(r); return nextOf([A, B, C], did) };
+assert.strictEqual(go(A), B); assert.strictEqual(go(B), C, 'Wednesday done on Friday: Friday waits for Monday');
+assert.strictEqual(go(C), A, 'and the new week carries on from there'); assert.strictEqual(go(A), B);
+assert.strictEqual(go(A), B, 'doing one again as an extra repeats nothing after it');
+// Signing in on another phone: the place comes from the workouts, so an older copy can't move it back.
+const { mergeDb } = require('./sync.js');
+const log = (r, d) => ({ start: `2026-12-${d}T22:00:00.000Z`, rid: r.id, name: r.name, ex: [] });
+const now = { saved: 9, routines: [A, B, C], workouts: [log(B, 18), log(A, 14)] }, old = { saved: 5, routines: [A, B, C], workouts: [log(A, 14)] };
+for (const m of [mergeDb(now, old), mergeDb(old, now), mergeDb({ ...now, saved: 1 }, old)]) { const q = queuePos(m.routines, m.workouts); assert.strictEqual(q.cycle[q.i].r, C) }
 console.log(`ok: ${plans} plans`);

@@ -142,7 +142,6 @@ const lastTime = id => db.workouts.find(w => w.ex.some(x => x.id === id))?.ex.fi
 const pastOf = id => db.workouts.flatMap(w => w.ex.filter(x => x.id === id).map(x => (w.feel ? { ...x, sf: w.feel } : x)));
 // How often you've done each exercise, so new plans and swaps prefer the ones you already know.
 const knownCounts = () => { const c = {}; for (const w of db.workouts) for (const x of w.ex) if (x.sets.length) c[x.id] = (c[x.id] || 0) + 1; return c };
-const sameRoutine = (w, r) => (w.rid ? w.rid === r.id : w.name === r.name);
 const routineOf = w => db.routines.find(r => sameRoutine(w, r));
 const tuneOf = r => (r && db.tune?.[r.id]) || 0;
 const tip = x => suggest(x, find(x.id), pastOf(x.id), db.profile);
@@ -207,14 +206,17 @@ function toast(msg, kind = '') {
 }
 
 // --- views ---
-// The first routine scheduled after today, and how many days away it is.
-function nextUp() {
-  const wd = new Date().getDay();
-  for (let k = 1; k <= 7; k++) {
-    const r = db.routines.find(r => r.days.includes((wd + k) % 7));
-    if (r) return { r, k };
-  }
-  return null;
+// What the split asks of today (see queuePos in plan.js). todo: the queue slots still to do today, one per routine
+// scheduled on this weekday. done: today's finished routine workouts, newest first.
+// next: once today is clear, the routine that follows and how many days until your next training day.
+function agenda() {
+  const { cycle, i } = queuePos(db.routines, db.workouts), n = cycle.length, wd = new Date().getDay(), today = dayKey(Date.now());
+  const done = db.workouts.filter(w => dayKey(w.start) === today && cycle.some(s => sameRoutine(w, s.r)));
+  const due = cycle.filter(s => s.wd === wd).length;
+  const todo = Array.from({ length: Math.max(0, due - done.length) }, (_, k) => cycle[(i + k) % n]);
+  let next = null;
+  if (n && !todo.length) for (let k = 1; !next; k++) if (cycle.some(s => s.wd === (wd + k) % 7)) next = { r: cycle[i].r, k };
+  return { todo, done, next };
 }
 // Rest-day stretching: stretches for what you trained in the last 3 days first, then the rest of the body.
 // All are quiet floor or wall stretches, so they fit Gym, Home and Quiet home.
@@ -302,8 +304,7 @@ const BACK_HALF = [
 const loadNow = () => muscleLoad([...(db.active ? [db.active] : []), ...db.workouts], find);
 // Muscles today's workout aims at: the one in progress, else today's first routine not done yet.
 function todayMuscles() {
-  const today = dayKey(Date.now()), wd = new Date().getDay();
-  const r = db.active || db.routines.find(r => r.days.includes(wd) && !db.workouts.some(w => w.name === r.name && dayKey(w.start) === today));
+  const r = db.active || agenda().todo[0]?.r;
   return new Set((r?.ex || []).flatMap(x => find(x.id)?.m || []));
 }
 function bodySvg(load, tgt) {
@@ -361,35 +362,34 @@ function faces(ex) {
 }
 
 function hero() {
-  const a = db.active, now = new Date(), today = dayKey(now);
+  const a = db.active;
   if (a) return `<section class="hero live">
     <p class="eyebrow"><i class="pulse"></i>In progress</p>
     <h2>${esc(a.name || 'Workout')}</h2>
     <p class="meta"><span id="elapsed" class="num">${clock(a.start)}</span> · ${plural(setCount(a), 'set')} logged</p>
     <button class="btn primary big" data-act="start">${icon('play')}Resume workout</button>
   </section>`;
-  const due = db.routines.filter(r => r.days.includes(now.getDay()));
-  const doneW = r => db.workouts.find(w => w.name === r.name && dayKey(w.start) === today);
-  const todo = due.filter(r => !doneW(r)), done = due.filter(doneW), next = nextUp();
+  const { todo, done, next } = agenda();
   if (todo.length) {
-    const r = todo[0];
+    const { r, wd } = todo[0];
     return `<section class="hero">
       <p class="eyebrow">Today's workout</p>
       <h2>${esc(r.name)}</h2>
       <p class="meta">${plural(r.ex.length, 'exercise')} · about ${estMin(r.ex)} min</p>
+      ${r.days.includes(new Date().getDay()) ? '' : `<p class="meta">Next in your split · usually on ${r.days.length > 1 ? daysText(r.days) : longDay(wd)}</p>`}
       ${chips(groupsOf(r.ex).slice(0, 3))}
       ${faces(r.ex)}
       <button class="btn primary big" data-act="run" data-id="${r.id}">${icon('play')}Start workout</button>
       <button class="btn quiet" data-act="routine" data-id="${r.id}">Preview exercises</button>
     </section>
-    ${todo.slice(1).map(o => `<button class="row-card" data-act="run" data-id="${o.id}">
+    ${todo.slice(1).map(s => s.r).map(o => `<button class="row-card" data-act="run" data-id="${o.id}">
       <span class="tile">${icon('play')}</span><span><b>Also today: ${esc(o.name)}</b><small>${plural(o.ex.length, 'exercise')}</small></span>${icon('chev', 'ic chev')}</button>`).join('')}`;
   }
   if (done.length) {
-    const w = doneW(done[0]);
+    const w = done[0];
     return `<section class="hero done">
       <p class="eyebrow ok">${icon('check')}Done today</p>
-      <h2>${esc(done[0].name)}</h2>
+      <h2>${esc(w.name)}</h2>
       <div class="kpis">
         <div><b class="num">${dur(w.start, w.end)}</b><small>time</small></div>
         <div><b class="num">${setCount(w)}</b><small>sets</small></div>
@@ -435,17 +435,16 @@ function stats() {
   </section>`;
 }
 
-function routineRow(r) {
-  const wd = new Date().getDay(), today = r.days.includes(wd);
+function routineRow(r, up) {
   return `<li><button class="row-card" data-act="routine" data-id="${r.id}">
-    <span class="tile day${today ? ' on' : ''}">${r.days.length ? dayName(DAYS.find(d => r.days.includes(d))) : esc(r.name.trim()[0] || 'R')}</span>
-    <span><b>${esc(r.name)}</b><small>${[r.days.length > 1 || !r.days.length ? daysText(r.days) : '', plural(r.ex.length, 'exercise'), r.ex.length ? `about ${estMin(r.ex)} min` : ''].filter(Boolean).join(' · ')}</small></span>
+    <span class="tile day${up ? ' on' : ''}">${r.days.length ? dayName(DAYS.find(d => r.days.includes(d))) : esc(r.name.trim()[0] || 'R')}</span>
+    <span><b>${esc(r.name)}</b><small>${[up ? 'Up next' : '', r.days.length > 1 || !r.days.length ? daysText(r.days) : '', plural(r.ex.length, 'exercise'), r.ex.length ? `about ${estMin(r.ex)} min` : ''].filter(Boolean).join(' · ')}</small></span>
     ${icon('chev', 'ic chev')}
   </button></li>`;
 }
 
 function home() {
-  const now = new Date();
+  const now = new Date(), q = queuePos(db.routines, db.workouts), up = q.cycle[q.i]?.r;
   return `
   <header class="top">
     <div><p class="date">${day(now, true)}</p><h1 class="large">${greeting()}</h1></div>
@@ -461,7 +460,7 @@ function home() {
   ${stats()}
   <div class="sec-head"><h2>Routines</h2><button class="chip-btn" data-act="new-routine">${icon('plus')}New</button></div>
   ${db.routines.length
-    ? `<ul class="list">${db.routines.map(routineRow).join('')}</ul>
+    ? `<ul class="list">${db.routines.map(r => routineRow(r, r === up)).join('')}</ul>
        <button class="row-card subtle" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.quiz ? 'Finish your recommended plan' : 'Build a new plan'}</b><small>From your days, goals and equipment</small></span>${icon('chev', 'ic chev')}</button>`
     : `<div class="empty-card"><p>Routines are workouts you repeat, like Push or Leg day. Make your own, or let Rep plan them.</p>
        <button class="btn secondary" data-act="new-routine">${icon('plus')}Create a routine</button></div>`}
