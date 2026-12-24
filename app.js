@@ -755,7 +755,7 @@ function locBar(a) {
   const loc = a.loc || defaultLoc(), n = a.ex.filter(x => x.was).length;
   const lines = { gym: 'Your routine as planned.', home: `Fits your home equipment${n ? `, ${plural(n, 'exercise')} swapped` : ''}.`,
     quiet: `No jumping or stomping${n ? `, ${plural(n, 'exercise')} swapped` : ''}. Set the dumbbells down gently between sets.` };
-  const line = a.gear?.label ? `${a.gear.label}: ${a.gear.note.toLowerCase()}${n ? `, ${plural(n, 'exercise')} swapped` : ''}.` : loc === 'gym' && a.gear ? `Working around the rack${n ? `, ${plural(n, 'exercise')} swapped` : ''}.` : lines[loc];
+  const line = a.gear?.label ? `${a.gear.label}: ${a.gear.note.toLowerCase()}${n ? `, ${plural(n, 'exercise')} swapped` : ''}.` : loc === 'gym' && a.gear ? `Working around the rack${n ? `, ${plural(n, 'exercise')} swapped` : ''}.` : loc === 'gym' && !isPlain(a.say) ? 'Your usual gym.' : lines[loc];
   return `<div class="loc-bar"><nav class="seg loc" aria-label="Where are you training today?">${LOCS.map(([v, l]) =>
     `<button data-act="loc" data-v="${v}" aria-pressed="${v === loc && !a.gear?.label}">${l}</button>`).join('')}</nav>
     <p class="loc-note">${line}</p></div>`;

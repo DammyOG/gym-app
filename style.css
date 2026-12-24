@@ -784,7 +784,7 @@ body:has(#sheet[open]) { overflow: hidden; }
 .say-got .ic { width: 15px; height: 15px; }
 .say-eg { display: grid; gap: 8px; }
 .say-eg button { min-height: 46px; padding: 10px 14px; border-radius: 14px; background: var(--s2); font-size: 15px; font-weight: 550; text-align: left; }
-.say-fit { background: var(--s2); box-shadow: none; }
+.say-fit { margin-top: 14px; background: var(--s2); box-shadow: none; }
 .say-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 20px; }
 .say-top b { font-weight: 700; letter-spacing: -.02em; }
 .say-top span { font-size: 24px; font-weight: 700; white-space: nowrap; }

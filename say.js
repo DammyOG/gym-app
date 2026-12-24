@@ -97,7 +97,7 @@ function loads(e) {
   if (has('triceps') && !/floor press/i.test(n) || has('biceps', 'forearms') || /curl|chin.?up|pull.?up|close.?grip/i.test(n) && !/leg|hamstring/i.test(n)) out.add('elbow');
   if ((k === 'bar' || k === 'ez') && /press|curl|clean|snatch|jerk|skull|row/i.test(n) || /push.?up|handstand|mountain climber|\bdips?\b|burpee|ab roller/i.test(n)) out.add('wrist');
   if (!EASY_ON.back.test(n) && (has('lower back') || /deadlift|good morning|bent.?over|t-bar|romanian|stiff|rack pull|swing|superman|hyperextension|russian twist|sit-?up|ab roller|hanging leg/i.test(n)
-    || (k === 'bar' || /smith/i.test(n)) && /squat|lunge|military|standing/i.test(n) || /hack squat|standing (military|dumbbell) press|leg press/i.test(n))) out.add('back');
+    || (k === 'bar' || /smith/i.test(n)) && /squat|lunge|military|standing/i.test(n) || /dumbbell squat|hack squat|standing (military|dumbbell) press|leg press/i.test(n))) out.add('back');
   if (!EASY_ON.knee.test(n) && (has('quadriceps') || /squat|lunge|step.?up|leg press|jump|stair|sprint|skipping|mountain climber|star jump|burpee/i.test(n))) out.add('knee');
   return out;
 }
