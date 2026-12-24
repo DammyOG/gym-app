@@ -205,3 +205,19 @@ test('a photo reaches the Claude command as a picture, and the server and app sh
   const { createRequire } = await import('node:module'), { GYM_ITEMS } = createRequire(import.meta.url)('../gym.js');
   assert.deepEqual([...GYM_SYSTEM.matchAll(/"(\w+)" = /g)].map((m) => m[1]).sort(), GYM_ITEMS.map((x) => x[0]).sort());
 });
+
+test('a stuck lift: known clues in, a known cause and a checked write-up back', async () => {
+  let answer = { lead: 'gap', story: 'You bench every 9 days now, not every 5 — that is most likely it.', sleep: 'short', sore: ['shoulder', 'soul'], stop: null };
+  const seen = [], s = await start({ ask: async (...a) => { seen.push(a); return `Sure: ${JSON.stringify(answer)}`; } });
+  const { token } = (await s.call('POST', '/signup', { username: 'dami', password: 'correct horse' })).body;
+  s.app.db.prepare('INSERT INTO ai (user_id) SELECT id FROM users').run();
+  const body = { lift: 'Bench Press', weeks: 5, best: '155 lbs for 9', clues: [{ k: 'gap', t: 'Longer gaps', d: 'Every 5 days, now every 9.' }, { k: 'made-up', t: 'x', d: 'y' }], clear: ['Sleep: fine'], note: '' };
+  assert.equal((await s.call('POST', '/ai/stuck', { ...body, clues: [] }, token)).status, 400);
+  const go = async (b = body) => (await s.call('POST', '/ai/stuck', b, token)).body.case;
+  assert.deepEqual(await go(), { lead: 'gap', story: 'You bench every 9 days now, not every 5, that is most likely it.', sleep: null, food: null, sore: [], stop: null }, 'nothing about sleep or pain unless they wrote it');
+  assert.equal(seen[0][0], 'sonnet'); assert.ok(!seen[0][2].includes('made-up'));
+  const noted = await go({ ...body, note: 'not sleeping, shoulder is sore' }); assert.equal(noted.sleep, 'short'); assert.deepEqual(noted.sore, ['shoulder']);
+  answer = { lead: 'helper', story: 'Try 185 lbs next week.' };
+  assert.deepEqual(await go(), { lead: null, story: '', sleep: null, food: null, sore: [], stop: null }, 'a number or a cause that was not in the case is dropped');
+  await s.stop();
+});

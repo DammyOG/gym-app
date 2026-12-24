@@ -141,7 +141,7 @@ const lastTime = id => db.workouts.find(w => w.ex.some(x => x.id === id))?.ex.fi
 // Each past entry carries how that whole workout felt (sf), from the check-in after it.
 // Sessions Rep made lighter on purpose (sore, tired, small dumbbells) don't count against you, unless there is nothing else.
 const pastOf = id => {
-  const all = db.workouts.flatMap(w => w.ex.filter(x => x.id === id).map(x => (w.feel ? { ...x, sf: w.feel } : x))), full = all.filter(x => !x.ease && !x.cap);
+  const all = db.workouts.flatMap(w => w.ex.filter(x => x.id === id).map(x => (w.feel ? { ...x, sf: w.feel } : x))), full = all.filter(x => !x.ease && !x.cap && !x.light);
   return full.length ? full : all;
 };
 // How often you've done each exercise, so new plans and swaps prefer the ones you already know.
@@ -149,7 +149,7 @@ const knownCounts = () => { const c = {}; for (const w of db.workouts) for (cons
 const routineOf = w => db.routines.find(r => sameRoutine(w, r));
 const tuneOf = r => (r && db.tune?.[r.id]) || 0;
 const tip = x => {
-  const sg = suggest(x, find(x.id), pastOf(x.id), db.profile);
+  const sg = fixTip(x) || suggest(x, find(x.id), pastOf(x.id), db.profile);
   if (!sg?.w || !(x.ease || x.cap)) return sg;
   const k = kindOf(find(x.id)), kk = k && k !== 'bw' ? k : 'machine';
   return { ...sg, w: x.cap ? Math.min(x.cap, sg.w) : roundW(kk, sg.w * x.ease), r: x.t?.r || sg.r, dir: 'down', why: x.why || 'Lighter today.' };
@@ -464,6 +464,7 @@ function home() {
   </header>
   ${hero()}
   ${ciPrompt()}
+  ${stuckCard()}
   ${gearCard()}
   ${!db.active && (db.routines.length || db.workouts.length) ? `<button class="row-card quick" data-act="start">
     <span class="tile">${icon('plus')}</span><span><b>Quick start</b><small>Empty workout, add as you go</small></span>${icon('chev', 'ic chev')}</button>` : ''}
@@ -1020,7 +1021,7 @@ function startNote(a) {
 // Suggested weight on a routine row. In the plan quiz, your answers stand in for a profile.
 function wHint(x) {
   if (unit(x) !== 'reps' || !x.t) return '';
-  const sg = suggest(x, find(x.id), pastOf(x.id), view === 'quiz' && quiz ? quiz : db.profile);
+  const sg = (view !== 'quiz' && fixTip(x)) || suggest(x, find(x.id), pastOf(x.id), view === 'quiz' && quiz ? quiz : db.profile);
   return sg?.w > 0 ? ` · ${sg.w} lbs` : '';
 }
 
@@ -1091,7 +1092,7 @@ function trySay(a, c) {
   a.ex.forEach((x, i) => { if (x.sets.length) done[a.base ? x.b : i] = { id: x.id, n: x.n, sets: x.sets.length } });
   return fitDay(base, c, { find, why: id => gearNote(id, g), known: id => !!known[id],
     swaps: (id, inUse) => swapAllOptions({ id }, inUse, g).map(o => o.id),
-    weight: (id, t) => suggest({ id, t }, find(id), pastOf(id), db.profile)?.w || 0 }, done);
+    weight: (id, t) => (fixTip({ id }) || suggest({ id, t }, find(id), pastOf(id), db.profile))?.w || 0 }, done);
 }
 function applySay(a, c) {
   a.loc0 ||= a.loc || defaultLoc();
@@ -1233,6 +1234,164 @@ async function readSay(text) {
   } else s.msg = none ? miss : r.status === 429 ? r.body.message : `Here is what Rep heard.${r.status === 403 || r.status === 401 ? '' : ' Claude did not answer.'}`;
   drawSay();
 }
+
+// --- why is it stuck ---
+// stuck.js finds the lift, weighs the clues and writes the fix; this part draws the case and runs the fix inside your workouts.
+// db.fix = the fix under way, db.fixes = finished ones, db.told = your answers about sleep and food (they count for a month).
+const nice = n => n.replace(/ - .*$/, '');
+let stuckMemo = null, stuckS = null;
+const isFix = id => db.fix?.id === id;
+const fixNow = () => fixDay(db.fix, liftLog(db.workouts, db.fix.id));
+function stuckNow() {
+  const key = `${db.workouts.length}|${db.workouts[0]?.start}|${dayKey(new Date())}|${EX.length}`;
+  if (stuckMemo?.key !== key) stuckMemo = { key, list: EX.length ? stuckLifts(db.workouts, find) : [] };
+  return stuckMemo.list;
+}
+const wks = d => plural(Math.max(2, Math.round(d / 7)), 'week');
+// While a fix runs, its lift gets this week's numbers instead of the usual suggestion.
+function fixTip(x) {
+  if (!isFix(x.id)) return null;
+  const { i, light } = fixNow(), s = db.fix.steps[i];
+  if (!s) return null;
+  if (light) return { w: s.lw, r: String(s.r), dir: 'same', why: `The lighter day of your fix. It should feel easy, so stop at ${s.r} reps.` };
+  const end = i === db.fix.steps.length - 1;
+  return { w: s.w, r: String(s.r), dir: end ? 'up' : 'same', why: end && db.fix.clue !== 'ready' ? `Week 4 of your fix. Go for ${db.fix.goal.r} on the first set${db.fix.goal.r > db.fix.rec.r ? `. Your best is ${db.fix.rec.r}` : ', your best'}.` : `Week ${i + 1} of 4 in your fix. Leave a rep or two in the tank.` };
+}
+// At the start of a workout: this week's sets, its place, the helper lift, or a lighter day that wasn't in the routine.
+function fixIn(a) {
+  if (!db.fix || !EX.length || isStretchDay(a)) return;
+  const f = db.fix, { i, light, last } = fixNow(), s = f.steps[i], at = a.ex.findIndex(x => x.id === f.id);
+  if (!s) return;
+  const t = { s: light ? Math.max(2, s.s - 1) : s.s, r: String(s.r) }, ok = id => find(id) && canDo(id, gearFor(defaultLoc()));
+  const end = () => { const k = a.ex.findIndex(x => unit(x) !== 'reps'); return k < 0 ? a.ex.length : k }; // before stretches and cardio
+  if (at < 0) {
+    if (f.twice && light && Date.now() - last > 2 * 864e5 && ok(f.id)) a.ex.splice(end(), 0, { id: f.id, n: f.n, t, sets: [] });
+    return;
+  }
+  a.ex[at].t = t;
+  if (f.first && at) a.ex.unshift(...a.ex.splice(at, 1));
+  if (f.add && !light && !a.ex.some(x => x.id === f.add.id) && ok(f.add.id)) a.ex.splice(end(), 0, { id: f.add.id, n: find(f.add.id).n, t: { s: f.add.s, r: '10–12' }, sets: [], why: `Back for your ${nice(f.n)} fix.` });
+}
+// At the end: was that this week's step, or a lighter day? Sore and tired days count as neither.
+function fixMark(a) {
+  const x = db.fix && a.ex.find(x => x.id === db.fix.id && x.sets.length);
+  if (!x || x.ease || x.cap || !x.sets.some(s => s.w)) return;
+  const { i } = fixNow(), s = db.fix.steps[i], top = Math.max(...x.sets.map(s => s.w || 0));
+  if (s && top >= Math.min(s.w, (s.w + s.lw) / 2 + 0.01)) x.fx = i; else x.light = 1;
+}
+// After the last step, or as soon as the old best falls: did it work?
+function fixEnd() {
+  if (!db.fix) return null;
+  const f = db.fix, log = liftLog(db.workouts, f.id), v = verdict(f, log), { i } = fixDay(f, log);
+  if (!v || (i < f.steps.length && (!v.ok || f.clue === 'food' || f.clue === 'ready'))) return null;
+  const done = { id: f.id, n: f.n, clue: f.clue, at: f.at, end: new Date().toISOString(), rec: f.rec, ...v };
+  db.fixes = [done, ...(db.fixes || [])].slice(0, 20); db.fix = null; save();
+  return done;
+}
+const fixDone = d => `<section class="case-win${d.ok ? '' : ' no'}">${icon(d.ok ? 'trophy' : 'search')}<div><b>${d.ok ? `${esc(nice(d.n))} is moving again` : `${esc(nice(d.n))} is still stuck`}</b>
+  <p>${d.ok ? (d.w > d.rec.w || d.r > d.rec.r ? `${d.w} × ${d.r}, up from ${d.rec.w} × ${d.rec.r}.` : d.clue === 'food' ? `You held ${d.w} × ${d.r}. That's the win while you eat less.` : `Your best session yet at ${d.w} lbs.`)
+    : `${d.w} × ${d.r} against your best of ${d.rec.w} × ${d.rec.r}. So that wasn't the reason, and Rep crosses it off.`}</p></div></section>`;
+
+function stuckCard() {
+  if (!EX.length || db.active) return '';
+  const row = (ic, t, s, id) => `<button class="row-card ci-prompt" data-act="stuck" data-id="${esc(id)}"><span class="tile on">${icon(ic)}</span><span><b>${esc(t)}</b><small>${esc(s)}</small></span>${icon('chev', 'ic chev')}</button>`;
+  if (db.fix) {
+    const { i, light } = fixNow(), s = db.fix.steps[i];
+    return s ? row('search', `${nice(db.fix.n)} fix, week ${i + 1} of 4`, light && db.fix.twice ? `Next: a lighter day at ${s.lw} lbs × ${s.r}` : `Next: ${s.w} lbs × ${s.r}`, db.fix.id) : '';
+  }
+  const s = stuckNow().find(s => !(Date.now() - new Date(db.hush?.[s.id] || 0) < 21 * 864e5));
+  return s ? row('search', `${nice(s.n)} is stuck`, `No progress in ${wks(s.days)}. See why`, s.id) : '';
+}
+
+const toldNow = () => (db.told && Date.now() - new Date(db.told.at) < 30 * 864e5 ? { sleep: db.told.sleep, food: db.told.food } : {});
+const caseOf = (s, told) => solve(s, db.workouts, find, told, { sore: db.sore, past: (db.fixes || []).filter(f => f.id === s.id) });
+function stuckSheet(id) {
+  const s = stuckNow().find(s => s.id === id);
+  stuckS = { id, s, told: toldNow(), pick: null, story: '', n: 0, msg: '' };
+  open(`<div id="stuck">${stuckBody()}</div>`, 'say');
+  if (s && !isFix(id)) askStuck('');
+}
+const drawStuck = () => { const el = document.getElementById('stuck'); if (el && stuckS) { const q = el.querySelector('input')?.value || ''; el.innerHTML = stuckBody(); const i = el.querySelector('input'); if (i) i.value = q } };
+const stepsRow = (f, now = -1) => `<ol class="case-steps">${f.steps.map((s, i) => `<li class="${i < now ? 'done' : i === now ? 'now' : ''}"><small>Week ${i + 1}</small><b class="num">${s.w}</b><span>${s.s} × ${s.r}</span></li>`).join('')}</ol>`;
+const notesOf = f => f.notes.map(n => (n === 'add' ? `${find(f.add.id)?.n || 'A helper lift'} is back, ${f.add.s} sets on the same day.` : n).replace(/ × /g, '\u00a0×\u00a0'));
+// Best weight of every session, with the stuck stretch marked.
+function caseChart(s) {
+  const l = s.log.filter(x => !x.soft && x.w).slice(-16), t0 = l[0].t, t1 = Math.max(l.at(-1).t, t0 + 1), vs = l.map(x => x.w), lo = Math.min(...vs), hi = Math.max(...vs);
+  const X = t => 8 + (t - t0) / (t1 - t0) * 304, Y = w => (hi === lo ? 40 : 86 - (w - lo) / (hi - lo) * 62), x0 = X(Math.max(s.rec.t, t0));
+  return `<svg viewBox="0 0 320 112" class="case-chart" role="img" aria-label="Top weight each session. It reached ${s.rec.w} lbs on ${day(s.rec.t)} and hasn't moved since.">
+    <rect x="${x0}" y="6" width="${312 - x0}" height="88" rx="10"/><polyline points="${l.map(x => `${X(x.t)},${Y(x.w)}`).join(' ')}"/>
+    ${l.map(x => `<circle cx="${X(x.t)}" cy="${Y(x.w)}" r="${x.t === s.rec.t ? 6 : 3.5}"${x.t > s.rec.t ? ' class="st"' : ''}/>`).join('')}
+    <text x="8" y="109">${day(t0)}</text><text x="312" y="109" text-anchor="end">${day(t1)}</text></svg>`;
+}
+function stuckBody() {
+  const { id, s, told, story, msg, stop } = stuckS;
+  if (isFix(id)) {
+    const f = db.fix, { i, light } = fixNow(), st = f.steps[i] || f.steps.at(-1);
+    return `<p class="eyebrow">Four-week fix</p><h2>${esc(nice(f.n))}</h2><p class="muted">${light && f.twice ? `Next: a lighter day at ${st.lw} lbs × ${st.r}.` : `Next: ${st.w} lbs × ${st.r}.`} Rep has it ready in your workout.</p>
+      ${stepsRow(f, i)}<ul class="case-notes">${notesOf(f).map(n => `<li>${icon('check')}${esc(n)}</li>`).join('')}</ul>
+      <p class="fine">Your best is ${f.rec.w} × ${f.rec.r}. A week moves on when you do its session, so a missed one just waits.</p>
+      <div class="sheet-foot two"><button class="btn secondary big" data-act="fix-stop">Stop the fix</button><button class="btn primary big" data-act="close">Done</button></div>`;
+  }
+  if (!s) return `<h2>Not stuck</h2><p class="muted">This lift has moved lately, or there isn't enough to go on yet.</p><div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>`;
+  if (stop) return `<section class="say-stop" role="alert"><h3>${stop === 'chest' ? 'Stop training for now' : 'Get that looked at first'}</h3><p>${stop === 'chest' ? "Chest pain or trouble breathing isn't something to train through. If you have it now and it doesn't pass right away, call 911 or your local emergency number."
+    : "Rep won't build a plan around that. Have a doctor or physical therapist check it before you load it again."}</p>
+    <div class="sheet-foot two"><button class="btn secondary big" data-act="stuck-back">Not what I meant</button><button class="btn primary big" data-act="close">OK</button></div></section>`;
+  const { hits, clear } = caseOf(s, told), lead = hits.find(h => h.k === stuckS.pick) || hits.find(h => h.k === stuckS.lead) || hits[0], rest = hits.filter(h => h !== lead);
+  const f = fixFor(s, hits, find(id), lead.k), hurt = lead.k === 'sore' || !f, seg = (k, q, o) => `<div class="case-q"><span>${q}</span><div class="seg2" role="group" aria-label="${q}">${o.map(([v, l]) => `<button data-act="stuck-told" data-k="${k}" data-v="${v}" aria-pressed="${told[k] === v}">${l}</button>`).join('')}</div></div>`;
+  return `<p class="eyebrow">Stuck for ${wks(s.days)}</p><h2>${esc(nice(s.n))}</h2>
+    ${caseChart(s)}
+    <section class="case-lead"><small>${lead.k === 'same' && hits.length === 1 ? 'What Rep sees' : 'Most likely'}</small><h3>${esc(lead.t)}</h3>
+      ${lead.u && lead.a != null ? `<div class="case-ab"><span><b class="num">${esc(lead.a)}</b></span>${icon('chev')}<span class="to"><b class="num">${esc(lead.b)}</b></span><small>${esc(lead.u)}</small></div>` : ''}
+      <p>${esc(lead.d)}</p>${lead.tried ? '<p>You already tried a fix for this one.</p>' : ''}
+      ${story && !stuckS.pick ? `<p class="case-story">${icon('sparkle')}<span>${esc(story)}</span></p>` : ''}</section>
+    <p class="say-msg" role="status">${esc(msg)}</p>
+    ${hurt ? '' : `<h3 class="sheet-h">Your four-week fix</h3>${stepsRow(f)}<ul class="case-notes">${notesOf(f).map(n => `<li>${icon('check')}${esc(n)}</li>`).join('')}</ul>`}
+    ${rest.length ? `<h3 class="sheet-h">Also found</h3>${hurt ? '' : '<p class="case-hint">Tap one to build the fix around it instead.</p>'}<div class="case-list">${rest.map(h => `<button data-act="stuck-pick" data-k="${h.k}"${hurt ? ' disabled' : ''}><b>${esc(h.t)}</b><span>${esc(h.d)}</span></button>`).join('')}</div>` : ''}
+    ${seg('sleep', 'Sleeping enough?', [['fine', 'Yes'], ['short', 'Not lately']])}${seg('food', 'Eating enough?', [['enough', 'Yes'], ['less', 'Eating less']])}
+    ${clear.length ? `<details class="say-taps"><summary>Ruled out: ${clear.length}</summary><ul class="case-clear">${clear.map(c => `<li>${icon('check')}<span><b>${esc(c.t)}</b> ${esc(c.d)}</span></li>`).join('')}</ul></details>` : ''}
+    <form id="stuckf" class="say-form" autocomplete="off"><input name="q" enterkeyhint="send" maxlength="300" placeholder="Anything Rep can't see?" aria-label="Tell Rep what it can't see in your log"><button class="say-send" aria-label="Send">${icon('up')}</button></form>
+    ${hurt ? `<h3 class="sheet-h">Let it settle first</h3><p>No fix while it hurts. Swap this lift for one that feels fine, and tell Rep it's sore at the start of a workout. If it lasts more than a week or two, see a doctor or physical therapist.</p>
+      <div class="sheet-foot"><button class="btn primary big" data-act="stuck-hush">Got it</button></div>`
+    : `
+      ${canAsk() ? '<p class="fine">You are signed in, so Claude reads the clues above and what you type, and nothing else. Rep picks the weights.</p>' : ''}
+      ${db.fix ? `<p class="fine">This replaces your ${esc(nice(db.fix.n))} fix.</p>` : ''}
+      <div class="sheet-foot two"><button class="btn secondary big" data-act="stuck-hush">Not now</button><button class="btn primary big" data-act="fix-start">Start the fix</button></div>`}`;
+}
+// What you type, read on the phone first. For a signed-in account Claude weighs the clues with it and writes the case up.
+async function askStuck(text) {
+  const S = stuckS, t = text.trim(), n = ++S.n;
+  let found = false;
+  if (t) {
+    const h = hear(t);
+    if (h.stop) { S.stop = h.stop; return drawStuck() }
+    const e = loads(find(S.id)), sore = h.sore.filter(j => e.has(j));
+    if (sore.length) { S.told.sore = sore; found = true }
+    if (/\b(cut(ting)?|diet(ing)?|deficit|los(e|ing) weight|eating (less|light)|not eating|skipping meals|fasting|ramadan)\b/i.test(t)) { S.told.food = 'less'; found = true }
+    if (h.tired || /\b(sleep(ing)? (badly|poorly|less|\d)|not sleeping|insomnia|new ?born|night shifts?|exams?|finals)\b/i.test(t)) { S.told.sleep = 'short'; found = true }
+    S.pick = null; S.story = '';
+    S.msg = canAsk() ? '' : found ? 'Added to the case.' : "Rep can't use that one yet. It listens for sore spots, sleep and food.";
+  }
+  if (!canAsk()) return drawStuck();
+  const { hits, clear } = caseOf(S.s, S.told), key = JSON.stringify([S.id, S.s.last.t, hits.map(h => h.k + (h.b ?? '')), t]);
+  if (!t && db.case?.key === key) { S.story = db.case.story; S.lead = db.case.lead; return drawStuck() }
+  S.msg = 'Claude is looking at the case…'; drawStuck();
+  const r = await syncCall('POST', '/ai/stuck', { lift: nice(S.s.n), weeks: Math.max(2, Math.round(S.s.days / 7)), best: `${S.s.rec.w} lbs for ${S.s.rec.best}`,
+    clues: hits.map(({ k, t, d, tried }) => ({ k, t, d, ...(tried ? { tried: 1 } : {}) })), clear: clear.map(c => `${c.t}: ${c.d}`), note: t }, 45000);
+  if (r.status === 403) aiOff = true;
+  if (S !== stuckS || S.n !== n || !document.getElementById('stuck')) return;
+  if (r.status === 200) {
+    const c = r.body.case || {}, e = loads(find(S.id)), sore = (c.sore || []).filter(j => e.has(j));
+    if (c.stop) { S.stop = c.stop === 'chest' ? 'chest' : 'injury'; S.msg = ''; return drawStuck() }
+    if (sore.length) S.told.sore = sore;
+    if (c.sleep === 'short' || c.sleep === 'fine') S.told.sleep = c.sleep;
+    if (c.food === 'less' || c.food === 'enough') S.told.food = c.food;
+    S.story = typeof c.story === 'string' ? c.story : ''; S.lead = c.lead; S.msg = '';
+    if (!t && S.story) { db.case = { key, story: S.story, lead: S.lead }; save() }
+  } else S.msg = r.status === 429 ? r.body.message : r.status === 403 || r.status === 401 ? '' : 'Claude did not answer, so this is what Rep found.';
+  if (t) keepTold();
+  drawStuck();
+}
+const keepTold = () => { const { sleep, food } = stuckS.told; db.told = { ...(sleep ? { sleep } : {}), ...(food ? { food } : {}), at: new Date().toISOString() }; save() };
 
 // --- snap the gym ---
 // s: have = what this place has, ask = items Claude wasn't sure of, pins = where things are in the photo,
@@ -1469,6 +1628,7 @@ function info(id) {
     ${best ? `<h3 class="sheet-h">Last time</h3><div class="kpis small"><div><b class="num">${lbs(best.w)}</b><small>${best.w > 0 ? 'lbs, top set' : 'bodyweight'}</small></div>
       <div><b class="num">${best.r}</b><small>${unit(last)}</small></div><div><b class="num">${last.sets.length}</b><small>sets</small></div></div>` : ''}
     ${last && unit(last) === 'reps' && tip({ id, t: last.t }) ? coachCard(tip({ id, t: last.t }), 'Next time') : ''}
+    ${EX.length && (isFix(id) || stuckNow().some(s => s.id === id)) ? `<button class="row-card stuck-row" data-act="stuck" data-id="${esc(id)}"><span class="tile on">${icon('search')}</span><span><b>${isFix(id) ? 'Four-week fix' : 'Why is it stuck?'}</b><small>${isFix(id) ? `Week ${Math.min(4, fixNow().i + 1)} of 4` : 'See what changed, and a four-week fix'}</small></span>${icon('chev', 'ic chev')}</button>` : ''}
     ${progress(id)}
     ${e.s?.length ? `<h3 class="sheet-h">How to do it</h3><ol class="howto">${e.s.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
     <div class="sheet-foot">${pickFor && view === 'picker'
@@ -1591,7 +1751,7 @@ function nextTime(w) {
 }
 
 // Shown once a workout is saved: what you did, and any new bests.
-function summary(w, prs) {
+function summary(w, prs, done) {
   open(`<div class="win">
     <div class="win-badge">${icon('check')}</div>
     <p class="eyebrow">Workout complete</p>
@@ -1601,6 +1761,7 @@ function summary(w, prs) {
       <div><b class="num">${setCount(w)}</b><small>sets</small></div>
       <div><b class="num">${fmtNum(volume(w))}</b><small>lbs moved</small></div>
     </div>
+    ${done ? fixDone(done) : ''}
     ${isStretchDay(w) ? '' : `<div id="checkin">${checkin(w)}</div>
     <div id="nexttime">${nextTime(w)}</div>`}
     ${prs.length ? `<h3 class="sheet-h">${icon('trophy')}New bests</h3><ul class="pr-list">${prs.map(p => `<li><b>${esc(p.n)}</b><span class="num">${p.w} lbs</span></li>`).join('')}</ul>` : ''}
@@ -1632,7 +1793,7 @@ function logSet(i, s) {
   // No rest after the very last set of the workout.
   if (!isDone(x) || nextEx(i) >= 0) {
     db.restSec ||= 90;
-    const sec = isStretchDay(a) ? 15 : db.restSec; // short pause between stretches
+    const sec = isStretchDay(a) ? 15 : isFix(x.id) && db.fix.rest ? Math.max(db.restSec, db.fix.rest) : db.restSec; // short pause between stretches
     a.rest = Date.now() + sec * 1000; a.restTotal = sec;
   }
   try { audio ||= new AudioContext(); audio.resume() } catch {}
@@ -1688,6 +1849,7 @@ const act = {
     db.active = { start: new Date().toISOString(), name: r.name, rid: r.id, ...(n ? { tune: n } : {}),
       ex: applyTune(r.ex, n).map(x => ({ id: x.id, n: x.n, t: x.t, sets: [], ...(off.has(x.id) ? { off: 1 } : {}) })) };
     carryIn(db.active);
+    fixIn(db.active);
     adapt(db.active, defaultLoc());
     save(); go('workout');
   },
@@ -1803,13 +1965,15 @@ const act = {
       return best && top && top.w > best ? [{ n: x.n, w: top.w }] : [];
     });
     wrapSay(a);
+    fixMark(a);
     a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, p, b, why, carry, ...x }) => x);
     for (const k of ['cur', 'rest', 'restTotal', 'base', 'gear', 'loc0', 'cut', 'soreOk']) delete a[k];
     a.end = new Date().toISOString();
     if (isStretchDay(a)) a.noCheck = true; // nothing to tune from a stretch session
     db.workouts.unshift(a); db.active = null; save();
+    const done = fixEnd();
     ciAt = a.start;
-    go('home'); summary(a, prs);
+    go('home'); summary(a, prs, done);
   },
   nav(b) {
     const v = b.dataset.v;
@@ -1922,6 +2086,25 @@ const act = {
     toast(y ? `Swapped in ${r.name}` : `Swapped for today`);
   },
   // Say it: tell Rep what's different today (see say.js).
+  stuck(b) { stuckSheet(b.dataset.id) },
+  'stuck-pick'(b) { stuckS.pick = b.dataset.k; drawStuck() },
+  'stuck-told'(b) {
+    const { k, v } = b.dataset, was = stuckS.told[k];
+    if (was === v) delete stuckS.told[k]; else stuckS.told[k] = v;
+    stuckS.pick = null; stuckS.story = ''; stuckS.lead = null; keepTold(); askStuck('');
+  },
+  'stuck-back'() { stuckS.stop = null; drawStuck() },
+  'stuck-hush'() { (db.hush ||= {})[stuckS.id] = new Date().toISOString(); save(); sheet.close(); render() },
+  'fix-start'() {
+    const { s, told } = stuckS, { hits } = caseOf(s, told), lead = hits.find(h => h.k === stuckS.pick) || hits.find(h => h.k === stuckS.lead) || hits[0], f = fixFor(s, hits, find(s.id), lead.k);
+    if (!f) return;
+    db.fix = { ...f, at: new Date().toISOString() }; delete db.hush?.[s.id]; save(); sheet.close(); render();
+    toast(`Your next ${nice(f.n)} opens at ${f.steps[0].w} lbs`);
+  },
+  async 'fix-stop'() {
+    if (!await ask('Stop the fix?', 'Your workouts go back to the usual suggestions. What you logged stays.', 'Stop it')) return;
+    (db.hush ||= {})[db.fix.id] = new Date().toISOString(); db.fix = null; save(); render();
+  },
   say() { if (!EX.length) return toast('Still loading exercises'); saySheet() },
   'say-start'(b) { act.run(b); if (db.active?.rid === b.dataset.id) act.say() },
   'say-eg'(b) { const q = document.querySelector('#say input'); q.value = b.dataset.t; readSay(b.dataset.t) },
@@ -2017,6 +2200,8 @@ document.addEventListener('submit', e => {
     const i = db.routines.findIndex(r => r.id === draft.id);
     if (i < 0) db.routines.push({ ...draft, id: 'r' + Date.now() }); else db.routines[i] = draft;
     save(); go('home'); toast('Routine saved');
+  } else if (f.id === 'stuckf') {
+    const q = f.elements.q, t = q.value; q.blur(); q.value = ''; if (t.trim()) askStuck(t);
   } else if (f.id === 'say') {
     f.elements.q.blur(); readSay(f.elements.q.value);
   } else if (f.id === 'acct') {
