@@ -10,6 +10,7 @@
 //   MAX_USERS        50   (sign-up stops there; see admin.mjs to close it sooner)
 //   CLAUDE_BIN       claude   the Claude Code command, for accounts with Claude switched on
 //   AI_MODEL         haiku    the model that reads what people type
+//   AI_PHOTO_MODEL   sonnet   the model that looks at photos of a gym
 //   AI_DAILY         60   questions one account may ask Claude in a day
 //
 // Claude is off for every account until you switch it on: node server/admin.mjs ai <username> on
@@ -24,7 +25,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { SAY_SYSTEM, claudeRunner, cleanSayAnswer, cleanSayAsk, readObject, sayPrompt } from './ai.mjs';
+import { GYM_PROMPT, GYM_SYSTEM, SAY_SYSTEM, claudeRunner, cleanGymAnswer, cleanPhoto, cleanSayAnswer, cleanSayAsk, readObject, sayPrompt } from './ai.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_DATA = 2 * 1024 * 1024;         // one person's saved data
@@ -78,7 +79,7 @@ export function limiter(max, windowMs, now = Date.now) {
 }
 
 // ask(model, system, prompt) runs Claude; tests pass their own.
-export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, ask = claudeRunner({ dir }), aiModel = 'haiku', aiDaily = 60 }) {
+export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, ask = claudeRunner({ dir }), aiModel = 'haiku', aiPhotoModel = 'sonnet', aiDaily = 60 }) {
   const db = openDb(dir);
   const q = {
     user: db.prepare('SELECT * FROM users WHERE username = ?'),
@@ -130,7 +131,7 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
 
   // One question to Claude: signed in, switched on for this account, and under today's cap.
   // Only the account and what went wrong are ever logged, never what was asked or answered.
-  const askClaude = async (req, what, model, system, prompt) => {
+  const askClaude = async (req, what, model, system, prompt, photo) => {
     const me = whoami(req);
     if (!me) return { bad: fail(401, 'signed_out', 'Sign in again.') };
     const row = q.ai.get(me.id);
@@ -139,7 +140,7 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
     if (used >= aiDaily) return { bad: fail(429, 'ai_limit', 'That is all of today\'s questions for Claude. Rep still reads simple phrases.') };
     if (!prompt) return { bad: fail(400, 'bad_ask', 'Nothing to read.') };
     q.aiUse.run(day, used + 1, me.id);
-    try { return { text: await ask(model, system, prompt) }; }
+    try { return { text: await ask(model, system, prompt, photo) }; }
     catch (e) {
       if (e.busy) return { bad: fail(503, 'ai_busy', 'Claude is busy. Try again in a moment.') };
       console.error(new Date().toISOString(), what, e.message);
@@ -157,6 +158,14 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
     },
 
     'GET /health': async () => ({ status: 200, body: { ok: true, signups: signupsOpen() && q.count.get().n < maxUsers } }),
+
+    // A photo of a gym as a list of equipment. The photo is held in memory for this one question only.
+    'POST /ai/gym': async (req, body) => {
+      const photo = cleanPhoto(body), { bad, text } = await askClaude(req, 'gym', aiPhotoModel, GYM_SYSTEM, photo && GYM_PROMPT, photo);
+      if (bad) return bad;
+      const o = readObject(text);
+      return o ? { status: 200, body: { gym: cleanGymAnswer(o) } } : fail(502, 'ai_failed', 'Claude did not answer.');
+    },
 
     'POST /signup': async (req, body, ip) => {
       if (!signupsOpen()) return fail(403, 'signups_closed', 'New accounts are closed right now. Ask Dami for one.');
@@ -277,7 +286,7 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
     requestLimit.hit(ip);
     const route = routes[`${req.method} ${path}`];
     if (!route) return send(404, { error: 'not_found' });
-    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : 4096;
+    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : path === '/ai/gym' && whoami(req) ? 1_500_000 : 4096; // photos only from signed-in people
     if (length > max) return send(413, { error: 'too_big', message: 'That is more data than one account can hold.' });
     // JSON only: a plain web form on another site cannot send that without asking first.
     if (length && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(415, { error: 'not_json' });
@@ -302,7 +311,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     origins: (process.env.ALLOWED_ORIGINS || 'https://dammyog.github.io,https://rep.dammyog.net').split(',').map((s) => s.trim()).filter(Boolean),
     maxUsers: Number(process.env.MAX_USERS || 50),
     ask: claudeRunner({ bin: process.env.CLAUDE_BIN || 'claude', dir: process.env.REP_DATA_DIR || resolve(HERE, 'data') }),
-    aiModel: process.env.AI_MODEL || 'haiku', aiDaily: Number(process.env.AI_DAILY || 60),
+    aiModel: process.env.AI_MODEL || 'haiku', aiPhotoModel: process.env.AI_PHOTO_MODEL || 'sonnet', aiDaily: Number(process.env.AI_DAILY || 60),
   });
   const server = createServer(app.handle);
   server.requestTimeout = 30000; server.headersTimeout = 15000;

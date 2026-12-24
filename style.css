@@ -807,3 +807,29 @@ body:has(#sheet[open]) { overflow: hidden; }
 .say-stop { margin-top: 16px; padding: 18px 16px; border-radius: var(--r); background: var(--danger-soft); box-shadow: inset 0 0 0 1.5px var(--danger); }
 .say-stop h3 { font-size: 24px; font-weight: 750; letter-spacing: -.03em; }
 .say-stop p { margin-top: 8px; font-size: 16px; }
+
+/* ---------- snap the gym ---------- */
+.say-row { display: grid; grid-template-columns: 1fr 54px; gap: 8px; }
+.say-bar.cam { justify-content: center; padding: 0; }
+.say-bar.cam .ic { width: 22px; height: 22px; }
+.snap-row { margin-top: 10px; background: var(--s2); box-shadow: none; }
+.snap-row .tile { background: var(--accent); color: var(--accent-ink); }
+.snap-pic { position: relative; margin-top: 14px; overflow: hidden; border-radius: var(--r); background: #000; }
+.snap-pic img { width: 100%; height: auto; min-height: 160px; }
+.snap-pic.busy img { opacity: .75; }
+.snap-pic .scan { position: absolute; inset: 0 0 auto; height: 34%; border-bottom: 3px solid var(--accent); background: linear-gradient(transparent, rgb(214 255 59 / .3)); animation: scan 1.6s ease-in-out infinite alternate; }
+@keyframes scan { from { transform: translateY(-100%); } to { transform: translateY(190%); } }
+.pin { position: absolute; transform: translate(-50%, -50%); min-height: 34px; padding: 0 12px; border-radius: 999px; background: #d6ff3b; color: #0b0c0e; font-size: 13.5px; font-weight: 700; white-space: nowrap; box-shadow: 0 3px 12px rgb(0 0 0 / .45); }
+.pin::after { content: ''; position: absolute; inset: -6px; } /* a full-size tap area */
+.pin.ask { background: #6ad3ff; }
+.pin.no { background: #2a2e33; color: #c9cdd2; text-decoration: line-through; }
+.snap-btn { position: relative; margin-top: 4px; cursor: pointer; }
+.snap-btn input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.snap-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.snap-ask { margin: 12px 0 0; }
+.snap-ask .two { display: flex; gap: 8px; }
+.snap-max { margin-top: 10px; grid-template-columns: 1fr auto; }
+.snap-name { display: block; margin-top: 22px; }
+.snap-name input { width: 100%; height: 52px; padding: 0 16px; border: 0; border-radius: 15px; background: var(--s2); font-size: 16px; }
+.snap-name input:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--accent-line); }
+@media (prefers-reduced-motion: reduce) { .snap-pic .scan { animation: none; transform: none; } }

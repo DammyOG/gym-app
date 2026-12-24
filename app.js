@@ -201,6 +201,7 @@ const ICONS = {
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
   swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+  camera: '<path d="M4.5 8H7l1.8-2.5h6.4L17 8h2.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-8A1.5 1.5 0 0 1 4.5 8z"/><circle cx="12" cy="13.2" r="3.4"/>',
   chat: '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4v-4H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5z"/><path d="M8.5 10.5h7"/>',
   cloud: '<path d="M7 18.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 10a4.25 4.25 0 0 1 .5 8.5z"/>',
 };
@@ -1042,6 +1043,7 @@ const EQUIP_OK = { gym: () => true, db: e => /^(dumbbell|body only)?$/.test(e.e 
 function gearNote(id, g = gearNow()) {
   const e = find(id);
   if (!e) return '';
+  if (g.have) return missing(e, id, g.have) || (g.no?.includes(kindOf(e)) ? 'The rack is taken' : '');
   if (!EQUIP_OK[g.equip](e)) return `Needs ${/barbell|e-z/.test(e.e) ? 'a barbell' : /cable/.test(e.e) ? 'a cable machine' : /machine/.test(e.e) ? 'a machine' : 'equipment you don’t have at home'}`;
   if (!fits(id, g.equip, g.kit, e.s)) return `Needs ${GEAR[needOf(id, e.s)] || 'equipment you don’t have'}`;
   if (g.quiet && noisy(id)) return 'Too loud for quiet mode';
@@ -1074,6 +1076,10 @@ function adapt(a, loc) {
 // and a.say is what you said. So every change starts from the plan again, and taking it back restores it.
 const canSay = a => !isStretchDay(a) && a.ex.length > 0;
 function sayGear(a, c) {
+  if (c.place === 'here') {
+    const g = { equip: 'gym', kit: [], have: c.have, label: c.gym || PLACES.here.label, note: gymLine(c.have, c.dbMax) };
+    return { loc: a.loc0 || a.loc || defaultLoc(), own: true, g: c.rack ? { ...g, no: ['bar'] } : g };
+  }
   const p = PLACES[c.place], loc = p && !p.gear ? c.place : a.loc0 || a.loc || defaultLoc();
   const g = p?.gear ? { ...p.gear, label: p.label, note: p.note } : gearFor(loc);
   return { loc, own: !!p?.gear || !!c.rack, g: c.rack ? { ...g, no: ['bar'] } : g };
@@ -1150,7 +1156,8 @@ function soreAsk(a) {
 }
 function sayBar(a) {
   if (!canSay(a)) return '';
-  if (isPlain(a.say)) return `<button class="say-bar" data-act="say">${icon('chat')}<span>Sore? Short on time? Tell Rep</span></button>`;
+  if (isPlain(a.say)) return `<div class="say-row"><button class="say-bar" data-act="say">${icon('chat')}<span>Sore? Short on time? Tell Rep</span></button>
+    <button class="say-bar cam" data-act="snap" aria-label="Snap the gym you are in">${icon('camera')}</button></div>`;
   const names = a.base.map(x => x.n);
   return `<button class="say-now" data-act="say"><span class="say-chips">${sayChips(a.say, names).map(([, l]) => `<i>${esc(l)}</i>`).join('')}</span>
     <small>${esc(a.said)}</small><b>Change</b></button>`;
@@ -1158,7 +1165,7 @@ function sayBar(a) {
 
 const SAY_EG = ["My shoulder's sore and I only have 25 minutes", 'Hotel gym, dumbbells up to 50', 'Slept four hours, go easy on me', "Someone's camped in the rack"];
 const SAY_TAPS = [['Sore', 'sore', Object.entries(JOINTS).map(([k, v]) => [k, cap(v)])], ['Time left', 'min', [[15, '15 min'], [25, '25 min'], [35, '35 min'], [45, '45 min']]],
-  ['Where', 'place', Object.entries(PLACES).map(([k, v]) => [k, v.label])], ['Today', 'more', [['tired', 'Low energy'], ['rack', 'Rack is taken']]]];
+  ['Where', 'place', Object.entries(PLACES).filter(([k]) => k !== 'here').map(([k, v]) => [k, v.label])], ['Today', 'more', [['tired', 'Low energy'], ['rack', 'Rack is taken']]]];
 // The open sheet: c = the fields so far, msg = who read it, stop = a red-flag word was said, hit = joints named with it.
 let sayS = null, aiOff = false;
 const canAsk = () => !!acct.token && !aiOff && navigator.onLine !== false;
@@ -1167,6 +1174,7 @@ function saySheet() {
   open(`<h2>What's different today?</h2>
     <form id="say" class="say-form" autocomplete="off"><input name="q" enterkeyhint="send" maxlength="300" placeholder="Shoulder's sore, 25 minutes" aria-label="Tell Rep about today"${isPlain(sayS.c) ? ' autofocus' : ''}>
       <button class="say-send" aria-label="Send">${icon('up')}</button></form>
+    <button class="row-card snap-row" data-act="snap"><span class="tile">${icon('camera')}</span><span><b>Snap the gym</b><small>Fit today to what this place has</small></span>${icon('chev', 'ic chev')}</button>
     <div id="say-out">${sayOut()}</div>`, 'say');
 }
 function sayOut() {
@@ -1212,17 +1220,77 @@ async function readSay(text) {
   const miss = "Rep didn't catch anything to change. Try a sore spot, your minutes or where you are.";
   s.c = mine; s.stop = null; s.msg = canAsk() ? 'Claude is reading that…' : none ? miss : 'Here is what Rep heard.'; drawSay();
   if (!canAsk()) return;
-  const r = await syncCall('POST', '/ai/say', { text: t, now: cleanSay(before, names.length), names }, 40000);
+  const { have, gym, ...now } = cleanSay(before, names.length);
+  const r = await syncCall('POST', '/ai/say', { text: t, now, names }, 40000);
   if (r.status === 403) aiOff = true;                       // this account doesn't have Claude switched on
   if (s !== sayS || s.n !== n || !document.getElementById('say-out')) return; // you moved on meanwhile
   if (r.status === 200) {
-    const c = cleanSay(r.body.say, names.length);
+    const got = r.body.say || {}, c = cleanSay(got.place === 'here' ? { ...got, have, gym } : got, names.length);
     if (c.stop) { s.stop = c.stop; s.hit = Object.keys(JOINT_RE).filter(j => JOINT_RE[j].test(t)) }
     delete c.stop;
     const same = JSON.stringify(c) === JSON.stringify(cleanSay(before, names.length));
     s.c = c; s.msg = same ? 'Claude found nothing in that to change.' : 'Read by Claude.';
   } else s.msg = none ? miss : r.status === 429 ? r.body.message : `Here is what Rep heard.${r.status === 403 || r.status === 401 ? '' : ' Claude did not answer.'}`;
   drawSay();
+}
+
+// --- snap the gym ---
+// s: have = what this place has, ask = items Claude wasn't sure of, pins = where things are in the photo,
+// c = what you had already told Rep. The photo stays in memory while the sheet is open, and is never saved.
+let snapS = null;
+function closeSnap() { if (snapS?.url) URL.revokeObjectURL(snapS.url); snapS = null }
+function snapSheet() {
+  const said = document.getElementById('say-out') && sayS ? sayS.c : db.active.say, c = { ...emptySay(), ...structuredClone(said || {}) };
+  closeSnap();
+  snapS = { c, have: new Set(c.have || []), dbMax: c.dbMax, name: c.gym || '', ask: [], pins: [], url: '', busy: false, msg: '' };
+  open(`<h2>What's in this gym?</h2><div id="snap">${snapBody()}</div>`, 'snap');
+}
+function snapBody() {
+  const s = snapS, can = canAsk(), groups = [...new Set(GYM_ITEMS.map(x => x[2]))], old = (db.gyms || []).filter(g => g.name && Array.isArray(g.have));
+  return `${s.url ? `<div class="snap-pic${s.busy ? ' busy' : ''}"><img src="${s.url}" alt="Your photo of the gym">${s.busy ? '<i class="scan"></i>' : s.pins.map(p => {
+      const ask = s.ask.includes(p.id);
+      return `<button class="pin${ask ? ' ask' : s.have.has(p.id) ? '' : ' no'}" style="left:${p.x}%;top:${p.y}%" data-act="snap-item" data-k="${p.id}" aria-pressed="${s.have.has(p.id)}">${GYM_NAME[p.id]}${ask ? '?' : ''}</button>`;
+    }).join('')}</div>` : ''}
+    <p class="say-msg" role="status">${esc(s.msg || (can ? 'Take one wide photo. Claude finds the equipment and you fix anything it missed.' : 'Tap everything this place has.'))}</p>
+    ${can && !s.busy ? `<label class="btn ${s.url ? 'secondary' : 'primary'} big snap-btn">${icon('camera')}${s.url ? 'Add another photo' : 'Take a photo'}<input id="snap-file" type="file" accept="image/*"></label>` : ''}
+    ${s.busy ? '' : `${old.length && !s.url && !s.have.size ? `<h3 class="sheet-h">Been here before?</h3><div class="offs plain">${old.map((g, i) => `<button data-act="snap-old" data-i="${i}">${esc(g.name)}</button>`).join('')}</div>` : ''}
+    ${s.ask.map(k => `<div class="note-card snap-ask">${icon('search')}<p>Is there a ${GYM_NAME[k].toLowerCase().replace(/^(dumbbell|kettlebell)s$/, 'set of $1s').replace(/^dip bars$/, 'dip station')}?</p><div class="two"><button class="chip-btn" data-act="snap-sure" data-k="${k}" data-yes="1">Yes</button><button class="chip-btn" data-act="snap-sure" data-k="${k}">No</button></div></div>`).join('')}
+    ${groups.map(g => `<h3 class="sheet-h">${g}</h3><div class="offs plain">${GYM_ITEMS.filter(x => x[2] === g).map(([k, n]) => `<button data-act="snap-item" data-k="${k}" aria-pressed="${s.have.has(k)}">${n}</button>`).join('')}</div>
+      ${g === 'Weights' && s.have.has('db') ? `<div class="set-row snap-max"><span><b>Heaviest dumbbell</b></span><div class="mini-step"><button data-act="snap-max" data-d="-5" aria-label="Lighter">${icon('minus')}</button><b class="num">${s.dbMax ? `${s.dbMax} lbs` : 'Not set'}</b><button data-act="snap-max" data-d="5" aria-label="Heavier">${icon('plus')}</button></div></div>` : ''}`).join('')}
+    <label class="field snap-name"><span>Name it to use it again</span><input id="gym-name" value="${esc(s.name)}" maxlength="30" placeholder="Hotel gym, Mom's garage" autocomplete="off"></label>
+    ${can ? '<p class="fine">The photo is made smaller on this phone, sent to the Rep server for Claude to read, and not kept anywhere. People in the shot would be in it, so aim at the equipment.</p>' : acct.token ? '' : '<p class="fine">Signed-in accounts with Claude switched on can take a photo instead.</p>'}
+    <div class="sheet-foot"><button class="btn primary big" data-act="snap-use">Fit my workout</button></div>`}`;
+}
+function drawSnap() { const el = document.getElementById('snap'); if (el && snapS) el.innerHTML = snapBody() }
+// The photo as a JPEG at most 1280 px on its long side. Drawing it again also drops its location and other details.
+async function shrink(url, max = 1280) {
+  const img = new Image(); img.src = url; await img.decode();
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .8).split(',')[1];
+}
+async function readGym(file) {
+  const s = snapS;
+  if (!s || s.busy) return;
+  if (s.url) URL.revokeObjectURL(s.url);
+  s.url = URL.createObjectURL(file); s.busy = true; s.pins = []; s.msg = 'Looking for equipment…'; drawSnap(); sheet.scrollTop = 0;
+  let r;
+  try { r = await syncCall('POST', '/ai/gym', { image: await shrink(s.url) }, 75000) }
+  catch { r = { status: -1 } }
+  if (r.status === 403) aiOff = true;
+  if (s !== snapS) return;                                  // the sheet was closed meanwhile
+  s.busy = false;
+  if (r.status === 200) {
+    const g = cleanGym(r.body.gym), sure = g.items.filter(x => x.sure);
+    for (const x of sure) s.have.add(x.id);
+    s.ask = [...new Set([...s.ask, ...g.items.filter(x => !x.sure).map(x => x.id)])].filter(k => !s.have.has(k));
+    s.pins = g.items.filter(x => x.x != null);
+    if (g.dbMax) s.dbMax = Math.max(g.dbMax, s.dbMax || 0);
+    s.msg = !g.items.length ? "Claude didn't find any gym equipment in that one. Try a wider shot, or tap what is here." : `Claude found ${plural(g.items.length, 'thing')}. Tap anything that's wrong.`;
+  } else s.msg = r.status === -1 ? "That photo couldn't be opened. Try another, or tap what is here." : r.status === 429 ? r.body.message
+    : r.status === 403 ? 'Claude is not switched on for your account, so tap what is here.' : "Claude didn't answer. Try again, or tap what is here.";
+  drawSnap();
 }
 
 // Swaps: other exercises for the same job with your equipment, the ones you've done first.
@@ -1355,7 +1423,7 @@ function open(html, cls = '') {
   sheet.scrollTop = 0;
 }
 sheet.addEventListener('click', e => e.target === sheet && sheet.close());
-sheet.addEventListener('close', () => { if (askDone) { askDone(false); askDone = null } });
+sheet.addEventListener('close', () => { closeSnap(); if (askDone) { askDone(false); askDone = null } });
 // A small confirm sheet in place of the browser's dialog box. Resolves true only on the confirm button.
 function ask(title, body, ok, danger = true) {
   open(`<div class="ask">
@@ -1576,7 +1644,7 @@ const act = {
   start() { db.active ||= { start: new Date().toISOString(), ex: [], loc: defaultLoc() }; save(); go('workout') },
   loc(b) {
     const a = db.active, before = a.ex.map(x => x.id).join();
-    if (a.base) { const c = { ...a.say }; delete c.place; delete c.dbMax; a.loc0 = db.loc = b.dataset.v; applySay(a, c) }
+    if (a.base) { const c = a.say?.place ? unsay(a.say, 'place') : { ...emptySay(), ...a.say }; a.loc0 = db.loc = b.dataset.v; applySay(a, c) }
     else adapt(a, b.dataset.v);
     save(); render();
     const n = a.ex.filter(x => x.was).length;
@@ -1857,12 +1925,27 @@ const act = {
   say() { if (!EX.length) return toast('Still loading exercises'); saySheet() },
   'say-start'(b) { act.run(b); if (db.active?.rid === b.dataset.id) act.say() },
   'say-eg'(b) { const q = document.querySelector('#say input'); q.value = b.dataset.t; readSay(b.dataset.t) },
+  // Snap the gym: a photo or a few taps say what this place has (see gym.js).
+  snap() { if (!EX.length) return toast('Still loading exercises'); snapSheet() },
+  'snap-item'(b) { const k = b.dataset.k; snapS.ask = snapS.ask.filter(x => x !== k); if (!snapS.have.delete(k)) snapS.have.add(k); drawSnap() },
+  'snap-sure'(b) { const k = b.dataset.k; snapS.ask = snapS.ask.filter(x => x !== k); if (b.dataset.yes) snapS.have.add(k); drawSnap() },
+  'snap-max'(b) { snapS.dbMax = Math.min(200, Math.max(5, (snapS.dbMax || 50) + +b.dataset.d)); drawSnap() },
+  'snap-old'(b) { const g = db.gyms[+b.dataset.i]; Object.assign(snapS, { have: new Set(g.have), dbMax: g.dbMax, name: g.name, ask: [], pins: [], msg: `${g.name}, as you left it.` }); drawSnap() },
+  'snap-use'() {
+    const s = snapS, have = cleanHave([...s.have]), name = (document.getElementById('gym-name')?.value || '').trim().slice(0, 30);
+    // A named gym is kept, so the next visit takes one tap.
+    if (name) db.gyms = [{ name, have, ...(s.have.has('db') && s.dbMax ? { dbMax: s.dbMax } : {}), at: Date.now() }, ...(db.gyms || []).filter(g => g.name.toLowerCase() !== name.toLowerCase())].slice(0, 8);
+    if (name) save();
+    const c = { ...emptySay(), ...structuredClone(s.c), place: 'here', have, ...(name ? { gym: name } : {}) };
+    if (s.have.has('db') && s.dbMax) c.dbMax = s.dbMax; else delete c.dbMax;
+    closeSnap(); saySheet(); sayS.msg = 'Fitted to what is here.'; setSay(c);
+  },
   'say-drop'(b) { setSay(unsay(sayS.c, b.dataset.k)) },
   'say-tap'(b) {
     const c = structuredClone(sayS.c), k = b.dataset.k, v = b.dataset.v;
     if (k === 'sore') c.sore = c.sore.includes(v) ? c.sore.filter(j => j !== v) : [...c.sore, v];
     else if (k === 'min') { if (c.min === +v) delete c.min; else c.min = +v }
-    else if (k === 'place') { delete c.dbMax; if (c.place === v) delete c.place; else c.place = v }
+    else if (k === 'place') { const on = c.place === v; for (const x of ['place', 'dbMax', 'have', 'gym']) delete c[x]; if (!on) c.place = v }
     else if (c[v]) delete c[v]; else c[v] = true;
     setSay(c);
   },
@@ -1948,8 +2031,15 @@ document.addEventListener('submit', e => {
   }
 });
 
+document.addEventListener('change', e => {
+  if (e.target.id !== 'snap-file' || !e.target.files[0]) return;
+  const f = e.target.files[0]; e.target.value = '';
+  readGym(f);
+});
+
 document.addEventListener('input', e => {
   if (e.target.id === 'rname') draft.name = e.target.value;
+  if (e.target.id === 'gym-name') snapS.name = e.target.value;
   const { f, i } = e.target.dataset;
   if (f && draft) {
     const x = draft.ex[i];
