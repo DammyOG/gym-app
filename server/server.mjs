@@ -8,6 +8,12 @@
 //   REP_DATA_DIR     ./data next to this file
 //   ALLOWED_ORIGINS  comma-separated sites allowed to call it from a browser
 //   MAX_USERS        50   (sign-up stops there; see admin.mjs to close it sooner)
+//   CLAUDE_BIN       claude   the Claude Code command, for accounts with Claude switched on
+//   AI_MODEL         haiku    the model that reads what people type
+//   AI_DAILY         60   questions one account may ask Claude in a day
+//
+// Claude is off for every account until you switch it on: node server/admin.mjs ai <username> on
+// It uses the Claude plan this machine is signed in to, so only switch it on for people you mean to pay for.
 //
 // It listens on this machine only (127.0.0.1). Whatever puts it on the
 // internet (Tailscale Funnel, a reverse proxy) sits in front and passes the
@@ -18,6 +24,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { SAY_SYSTEM, claudeRunner, cleanSayAnswer, cleanSayAsk, readObject, sayPrompt } from './ai.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_DATA = 2 * 1024 * 1024;         // one person's saved data
@@ -40,6 +47,9 @@ export function openDb(dir) {
     CREATE TABLE IF NOT EXISTS data (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       rev INTEGER NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS ai (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      day TEXT NOT NULL DEFAULT '', used INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   return db;
@@ -67,7 +77,8 @@ export function limiter(max, windowMs, now = Date.now) {
   };
 }
 
-export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now }) {
+// ask(model, system, prompt) runs Claude; tests pass their own.
+export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, ask = claudeRunner({ dir }), aiModel = 'haiku', aiDaily = 60 }) {
   const db = openDb(dir);
   const q = {
     user: db.prepare('SELECT * FROM users WHERE username = ?'),
@@ -84,6 +95,8 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now }) 
       ON CONFLICT(user_id) DO UPDATE SET rev = rev + 1, body = excluded.body, updated = excluded.updated`),
     setPass: db.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?'),
     dropUser: db.prepare('DELETE FROM users WHERE id = ?'),
+    ai: db.prepare('SELECT day, used FROM ai WHERE user_id = ?'),
+    aiUse: db.prepare('UPDATE ai SET day = ?, used = ? WHERE user_id = ?'),
     setting: db.prepare('SELECT value FROM settings WHERE key = ?'),
   };
   const signupsOpen = () => q.setting.get('signups')?.value !== 'closed';
@@ -115,7 +128,34 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now }) 
     return { username, password };
   };
 
+  // One question to Claude: signed in, switched on for this account, and under today's cap.
+  // Only the account and what went wrong are ever logged, never what was asked or answered.
+  const askClaude = async (req, what, model, system, prompt) => {
+    const me = whoami(req);
+    if (!me) return { bad: fail(401, 'signed_out', 'Sign in again.') };
+    const row = q.ai.get(me.id);
+    if (!row) return { bad: fail(403, 'ai_off', 'Claude is not switched on for this account.') };
+    const day = new Date(now()).toISOString().slice(0, 10), used = row.day === day ? row.used : 0;
+    if (used >= aiDaily) return { bad: fail(429, 'ai_limit', 'That is all of today\'s questions for Claude. Rep still reads simple phrases.') };
+    if (!prompt) return { bad: fail(400, 'bad_ask', 'Nothing to read.') };
+    q.aiUse.run(day, used + 1, me.id);
+    try { return { text: await ask(model, system, prompt) }; }
+    catch (e) {
+      if (e.busy) return { bad: fail(503, 'ai_busy', 'Claude is busy. Try again in a moment.') };
+      console.error(new Date().toISOString(), what, e.message);
+      return { bad: fail(502, 'ai_failed', 'Claude did not answer.') };
+    }
+  };
+
   const routes = {
+    // "My shoulder's sore, 25 minutes" as fields. See ai.mjs.
+    'POST /ai/say': async (req, body) => {
+      const asked = cleanSayAsk(body), { bad, text } = await askClaude(req, 'say', aiModel, SAY_SYSTEM, asked && sayPrompt(asked));
+      if (bad) return bad;
+      const o = readObject(text);
+      return o ? { status: 200, body: { say: cleanSayAnswer(o, asked.names.length) } } : fail(502, 'ai_failed', 'Claude did not answer.');
+    },
+
     'GET /health': async () => ({ status: 200, body: { ok: true, signups: signupsOpen() && q.count.get().n < maxUsers } }),
 
     'POST /signup': async (req, body, ip) => {
@@ -261,6 +301,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     dir: process.env.REP_DATA_DIR || resolve(HERE, 'data'),
     origins: (process.env.ALLOWED_ORIGINS || 'https://dammyog.github.io,https://rep.dammyog.net').split(',').map((s) => s.trim()).filter(Boolean),
     maxUsers: Number(process.env.MAX_USERS || 50),
+    ask: claudeRunner({ bin: process.env.CLAUDE_BIN || 'claude', dir: process.env.REP_DATA_DIR || resolve(HERE, 'data') }),
+    aiModel: process.env.AI_MODEL || 'haiku', aiDaily: Number(process.env.AI_DAILY || 60),
   });
   const server = createServer(app.handle);
   server.requestTimeout = 30000; server.headersTimeout = 15000;

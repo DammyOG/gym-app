@@ -135,3 +135,44 @@ test('passwords are stored only as a salted scrypt hash, and session keys only a
   assert.ok(!dump.includes('same password') && !dump.includes(a));
   await s.stop();
 });
+
+test('Claude: off until switched on, capped by day, and only fixed fields come back', async () => {
+  const seen = [];
+  let reply = async () => 'Sure: {"sore":["shoulder","<b>"],"min":25,"place":"mars","tired":"yes","swap":[1,9],"drop":[],"stop":null,"extra":1}';
+  const s = await start({ aiDaily: 3, ask: async (...a) => { seen.push(a); return reply(); } });
+  const { token } = (await s.call('POST', '/signup', { username: 'dami', password: 'correct horse' })).body;
+  const other = (await s.call('POST', '/signup', { username: 'friend', password: 'correct horse' })).body.token;
+  const say = (t = token, body = { text: "shoulder's sore, 25 min", names: ['Bench', 'Fly'], now: { sore: ['knee'] } }) => s.call('POST', '/ai/say', body, t);
+  assert.equal((await say(null)).status, 401);
+  assert.equal((await say()).body.error, 'ai_off');
+  assert.equal(seen.length, 0, 'nobody reaches Claude before that');
+  s.app.db.prepare("INSERT INTO ai (user_id) SELECT id FROM users WHERE username = 'dami'").run();
+  assert.equal((await say(token, { text: '  ' })).status, 400);
+  const r = await say();
+  assert.deepEqual(r.body.say, { sore: ['shoulder'], min: 25, place: null, dbMax: null, tired: false, rack: false, swap: [1], drop: [], stop: null });
+  assert.equal(seen[0][0], 'haiku'); assert.match(seen[0][2], /1\. Fly/); assert.match(seen[0][2], /"knee"/);
+  reply = async () => 'no idea'; assert.equal((await say()).status, 502);
+  reply = async () => { throw new Error('took too long'); }; assert.equal((await say()).body.error, 'ai_failed');
+  assert.equal((await say()).body.error, 'ai_limit');
+  assert.equal((await say(other)).body.error, 'ai_off');
+  s.tick(24 * 3600e3);
+  reply = async () => '{"stop":"chest"}'; assert.equal((await say()).body.say.stop, 'chest');
+  await s.stop();
+});
+
+test('Claude is started with no tools, and its output is read safely', async () => {
+  const { claudeArgs, claudeRunner, readResult } = await import('./ai.mjs');
+  const args = claudeArgs('haiku', 'sys');
+  assert.equal(args[args.indexOf('--tools') + 1], ''); assert.ok(args.includes('--strict-mcp-config'));
+  assert.deepEqual(readResult('{"type":"result","subtype":"success","is_error":false,"result":"hi"}'), { text: 'hi' });
+  assert.deepEqual(readResult('{"type":"result","subtype":"success","is_error":true,"result":"Usage limit"}'), { error: 'Usage limit' });
+  assert.deepEqual(readResult('nope'), { error: 'unreadable' });
+  const { writeFileSync, chmodSync, mkdtempSync: mk } = await import('node:fs');
+  const dir = mk(join(tmpdir(), 'rep-cli-')), bin = join(dir, 'claude');
+  writeFileSync(bin, `#!${process.execPath}\nlet i='';process.stdin.on('data',c=>i+=c).on('end',()=>{if(i==='slow')return setTimeout(()=>{},9e3);console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:i.toUpperCase()+(process.env.SECRET_THING||'')}))})\n`);
+  chmodSync(bin, 0o755); process.env.SECRET_THING = 'leak';
+  const ask = claudeRunner({ bin, timeoutMs: 1500 });
+  assert.equal(await ask('haiku', 's', 'hello'), 'HELLO', 'the server\'s other settings do not reach it');
+  await assert.rejects(ask('haiku', 's', 'slow'), /took too long/);
+  await assert.rejects(claudeRunner({ bin: join(dir, 'missing') })('haiku', 's', 'x'), /not found/);
+});
