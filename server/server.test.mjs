@@ -176,3 +176,32 @@ test('Claude is started with no tools, and its output is read safely', async () 
   await assert.rejects(ask('haiku', 's', 'slow'), /took too long/);
   await assert.rejects(claudeRunner({ bin: join(dir, 'missing') })('haiku', 's', 'x'), /not found/);
 });
+
+test('a gym photo: only signed-in accounts with Claude on, only a JPEG, only known items back', async () => {
+  const seen = [];
+  const s = await start({ ask: async (...a) => { seen.push(a); return '{"items":[{"id":"db","sure":true,"x":20,"y":64.4},{"id":"cable","x":900},{"id":"sauna","sure":true},{"id":"db"}],"dbMax":50}'; } });
+  const { token } = (await s.call('POST', '/signup', { username: 'dami', password: 'correct horse' })).body;
+  const image = '/9j/' + 'A'.repeat(900_000);
+  assert.equal((await s.call('POST', '/ai/gym', { image })).status, 413, 'strangers cannot send big files');
+  assert.equal((await s.call('POST', '/ai/gym', { image }, token)).body.error, 'ai_off');
+  s.app.db.prepare('INSERT INTO ai (user_id) SELECT id FROM users').run();
+  assert.equal((await s.call('POST', '/ai/gym', { image: 'iVBORw0KGgo' + 'A'.repeat(200) }, token)).status, 400, 'not a JPEG');
+  assert.equal((await s.call('POST', '/ai/gym', { image: '/9j/' + 'A'.repeat(1_600_000) }, token)).status, 413);
+  const r = await s.call('POST', '/ai/gym', { image }, token);
+  assert.deepEqual(r.body.gym, { items: [{ id: 'db', sure: true, x: 20, y: 64 }, { id: 'cable', sure: false, x: null, y: null }], dbMax: 50 });
+  assert.equal(seen.length, 1); assert.equal(seen[0][0], 'sonnet'); assert.equal(seen[0][3], image);
+  await s.stop();
+});
+
+test('a photo reaches the Claude command as a picture, and the server and app share one list of items', async () => {
+  const { claudeArgs, claudeRunner, readResult, GYM_SYSTEM } = await import('./ai.mjs');
+  assert.ok(claudeArgs('sonnet', 's', true).includes('stream-json')); assert.ok(!claudeArgs('haiku', 's').includes('stream-json'));
+  assert.deepEqual(readResult('{"type":"system"}\n{"type":"assistant","message":{}}\n{"type":"result","subtype":"success","is_error":false,"result":"hi"}\n'), { text: 'hi' });
+  const { writeFileSync, chmodSync, mkdtempSync: mk } = await import('node:fs');
+  const dir = mk(join(tmpdir(), 'rep-cli-')), bin = join(dir, 'claude');
+  writeFileSync(bin, `#!${process.execPath}\nlet i='';process.stdin.on('data',c=>i+=c).on('end',()=>{const c=JSON.parse(i).message.content;console.log('{"type":"system"}');console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:c.map(x=>x.type+':'+(x.text||x.source.media_type+x.source.data)).join(' ')}))})\n`);
+  chmodSync(bin, 0o755);
+  assert.equal(await claudeRunner({ bin })('sonnet', 's', 'look', '/9j/AA'), 'image:image/jpeg/9j/AA text:look');
+  const { createRequire } = await import('node:module'), { GYM_ITEMS } = createRequire(import.meta.url)('../gym.js');
+  assert.deepEqual([...GYM_SYSTEM.matchAll(/"(\w+)" = /g)].map((m) => m[1]).sort(), GYM_ITEMS.map((x) => x[0]).sort());
+});

@@ -2,13 +2,14 @@
 // Words turn into a few fixed fields (on the phone here, or by Claude on the server for signed-in accounts
 // that have it on). The rules below then pick the exercises, so nobody can invent one or a weight.
 // Pure functions (no DOM, no storage), so say.test.js can run them in Node.
-if (typeof module !== 'undefined') Object.assign(globalThis, require('./plan.js'), require('./coach.js'));
+if (typeof module !== 'undefined') Object.assign(globalThis, require('./plan.js'), require('./coach.js'), require('./gym.js'));
 
 const JOINTS = { shoulder: 'shoulder', elbow: 'elbow', wrist: 'wrist', back: 'lower back', knee: 'knee' };
 // Where you are today: null = as usual. gear: what that place has; home and quiet use what you have at home.
 const PLACES = {
   gym: { label: 'My gym' }, hotel: { label: 'Hotel gym', gear: { equip: 'db', kit: ['bench', 'incline'] }, note: 'Dumbbells and a bench' },
   home: { label: 'Home' }, quiet: { label: 'Quiet home' }, none: { label: 'No equipment', gear: { equip: 'bw', kit: [] }, note: 'Bodyweight only' },
+  here: { label: 'This gym' }, // a gym you photographed or ticked off: the fields carry its list (have) and name (gym)
 };
 const emptySay = () => ({ sore: [], swap: [], drop: [] });
 const isPlain = c => !c || !(c.sore?.length || c.swap?.length || c.drop?.length || c.min || c.place || c.dbMax || c.tired || c.rack);
@@ -60,6 +61,7 @@ function hear(text, now = emptySay(), names = []) {
   else if (/\b(quiet|neighbou?rs?|don'?t wake|baby('s| is) (asleep|sleeping))\b/i.test(t)) out.place = 'quiet';
   else if (/\b(at|from) home\b|\bhome workout\b|\bliving room\b/i.test(t)) out.place = 'home';
   else if (/\b(at|in) (the|my) gym\b/i.test(t)) out.place = 'gym';
+  if (out.place !== 'here') { delete out.have; delete out.gym }
   const top = /(?:up to|max(?:es|ing)?(?: out)?(?: at| of)?|heaviest (?:is|one is|are)|only go(?:es)? to|stops? at)\s*(\d{2,3})(?!\s*-?\s*min)/i.exec(t);
   if (top) out.dbMax = +top[1];
   if (/\b(tired|exhausted|(barely |hardly |only )?slept (like |only |about )?(\w+ )?(hours?|badly)|no sleep|bad sleep|hung ?over|jet ?lag(ged)?|wiped|drained|low energy|under the weather|getting over a cold|(go|take it) easy|light day|deload)\b/i.test(t)) out.tired = true;
@@ -75,6 +77,10 @@ function cleanSay(o, n = 0) {
   if (Number.isFinite(o?.min) && o.min > 0) out.min = Math.min(120, Math.max(10, Math.round(o.min)));
   if (typeof o?.place === 'string' && Object.hasOwn(PLACES, o.place)) out.place = o.place;
   if (Number.isFinite(o?.dbMax) && o.dbMax >= 5 && o.dbMax <= 200) out.dbMax = Math.max(5, Math.round(o.dbMax / 5) * 5);
+  if (out.place === 'here') {
+    if (Array.isArray(o.have)) out.have = cleanHave(o.have); else delete out.place;
+    if (out.have && typeof o.gym === 'string' && o.gym.trim()) out.gym = o.gym.trim().slice(0, 30);
+  }
   if (o?.tired === true) out.tired = true;
   if (o?.rack === true) out.rack = true;
   if (o?.stop === 'injury' || o?.stop === 'chest') out.stop = o.stop;
@@ -204,14 +210,14 @@ function sayLine(fit, c) {
 // The chips under "Rep heard": [key, label].
 function sayChips(c, names = []) {
   return [...(c.sore || []).map(j => ['sore:' + j, `Sore ${JOINTS[j]}`]), ...(c.min ? [['min', `${c.min} minutes`]] : []),
-    ...(c.place ? [['place', PLACES[c.place].label]] : []), ...(c.dbMax ? [['dbMax', `Dumbbells to ${c.dbMax}`]] : []),
+    ...(c.place ? [['place', c.gym || PLACES[c.place].label]] : []), ...(c.dbMax ? [['dbMax', `Dumbbells to ${c.dbMax}`]] : []),
     ...(c.tired ? [['tired', 'Low energy']] : []), ...(c.rack ? [['rack', 'Rack is taken']] : []),
     ...(c.swap || []).map(i => ['swap:' + i, `Swap ${names[i]}`]), ...(c.drop || []).map(i => ['drop:' + i, `Skip ${names[i]}`])];
 }
 function unsay(c, key) {
   const [k, v] = key.split(':'), out = structuredClone(c);
   if (v !== undefined) out[k] = out[k].filter(x => String(x) !== v); else delete out[k];
-  if (k === 'place') delete out.dbMax;
+  if (k === 'place') for (const x of ['dbMax', 'have', 'gym']) delete out[x];
   return out;
 }
 
