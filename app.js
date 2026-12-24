@@ -1345,13 +1345,14 @@ function stuckBody() {
       <p>${esc(lead.d)}</p>${lead.tried ? '<p>You already tried a fix for this one.</p>' : ''}
       ${story && !stuckS.pick ? `<p class="case-story">${icon('sparkle')}<span>${esc(story)}</span></p>` : ''}</section>
     <p class="say-msg" role="status">${esc(msg)}</p>
+    ${hurt ? '' : `<h3 class="sheet-h">Your four-week fix</h3>${stepsRow(f)}<ul class="case-notes">${notesOf(f).map(n => `<li>${icon('check')}${esc(n)}</li>`).join('')}</ul>`}
     ${rest.length ? `<h3 class="sheet-h">Also found</h3><div class="case-list">${rest.map(h => `<button data-act="stuck-pick" data-k="${h.k}"${hurt ? ' disabled' : ''}><b>${esc(h.t)}</b><span>${esc(h.d)}</span></button>`).join('')}</div>` : ''}
     ${seg('sleep', 'Sleeping enough?', [['fine', 'Yes'], ['short', 'Not lately']])}${seg('food', 'Eating enough?', [['enough', 'Yes'], ['less', 'Eating less']])}
     ${clear.length ? `<details class="say-taps"><summary>Ruled out: ${clear.length}</summary><ul class="case-clear">${clear.map(c => `<li>${icon('check')}<span><b>${esc(c.t)}</b> ${esc(c.d)}</span></li>`).join('')}</ul></details>` : ''}
     <form id="stuckf" class="say-form" autocomplete="off"><input name="q" enterkeyhint="send" maxlength="300" placeholder="Anything Rep can't see?" aria-label="Tell Rep what it can't see in your log"><button class="say-send" aria-label="Send">${icon('up')}</button></form>
     ${hurt ? `<h3 class="sheet-h">Let it settle first</h3><p>No fix while it hurts. Swap this lift for one that feels fine, and tell Rep it's sore at the start of a workout. If it lasts more than a week or two, see a doctor or physical therapist.</p>
       <div class="sheet-foot"><button class="btn primary big" data-act="stuck-hush">Got it</button></div>`
-    : `<h3 class="sheet-h">Your four-week fix</h3>${stepsRow(f)}<ul class="case-notes">${notesOf(f).map(n => `<li>${icon('check')}${esc(n)}</li>`).join('')}</ul>
+    : `
       ${canAsk() ? '<p class="fine">You are signed in, so Claude reads the clues above and what you type, and nothing else. Rep picks the weights.</p>' : ''}
       ${db.fix ? `<p class="fine">This replaces your ${esc(nice(db.fix.n))} fix.</p>` : ''}
       <div class="sheet-foot two"><button class="btn secondary big" data-act="stuck-hush">Not now</button><button class="btn primary big" data-act="fix-start">Start the fix</button></div>`}`;
