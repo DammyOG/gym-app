@@ -51,10 +51,10 @@ const syncUrl = () => (localStorage.getItem('rep-sync-url') || SYNC_DEFAULT).rep
 const acct = (() => { try { return JSON.parse(localStorage.getItem('rep-acct')) } catch { return null } })() || {};
 const saveAcct = () => { try { localStorage.setItem('rep-acct', JSON.stringify(acct)) } catch {} };
 
-async function syncCall(method, path, body) {
+async function syncCall(method, path, body, wait = 20000) {
   let r;
   try {
-    r = await fetch(syncUrl() + path, { method, cache: 'no-store', signal: AbortSignal.timeout(20000),
+    r = await fetch(syncUrl() + path, { method, cache: 'no-store', signal: AbortSignal.timeout(wait),
       headers: { ...(acct.token ? { authorization: 'Bearer ' + acct.token } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined });
   } catch { return { status: 0, body: { message: "Can't reach the sync server. Check your connection and try again." } } }

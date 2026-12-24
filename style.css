@@ -759,3 +759,51 @@ body:has(#sheet[open]) { overflow: hidden; }
 .hold-btns .btn { flex: 1; max-width: 220px; }
 .hold-btns .adj { flex: none; min-width: 56px; height: 52px; padding: 0 12px; border-radius: 16px; background: var(--s2); font-family: var(--round); font-size: 16px; font-weight: 650; }
 .hold-note { margin: 0; font-size: 14px; }
+
+/* ---------- say it: tell Rep what's different today ---------- */
+.hero-two { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.hero-two .btn { padding: 0 6px; font-size: 15px; }
+.say-bar { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; margin: 0 0 14px; padding: 0 16px; border-radius: 16px; background: var(--s1); box-shadow: inset 0 0 0 1.5px var(--line-2); color: var(--text-2); font-size: 15.5px; text-align: left; }
+.say-bar .ic { color: var(--accent-text); }
+.say-now { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; width: 100%; margin: 0 0 14px; padding: 13px 14px; border-radius: 16px; background: var(--accent-soft); text-align: left; }
+.say-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.say-chips i { padding: 4px 10px; border-radius: 999px; background: var(--s1); color: var(--accent-text); font-size: 13.5px; font-style: normal; font-weight: 650; }
+.say-now small { grid-column: 1; color: var(--text-2); font-size: 14px; }
+.say-now b { grid-column: 2; grid-row: 1; color: var(--accent-text); font-size: 14.5px; font-weight: 650; }
+.say-bar:active, .say-now:active { transform: scale(.98); }
+.sore-ask .two { display: flex; gap: 8px; flex-basis: 100%; }
+.say-form { position: relative; margin-top: 14px; }
+.say-form input { width: 100%; height: 58px; padding: 0 62px 0 16px; border: 0; border-radius: 17px; background: var(--s2); font-size: 17px; }
+.say-form input::placeholder { color: var(--text-3); }
+.say-form input:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--accent-line); }
+.say-send { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: var(--accent); color: var(--accent-ink); }
+.say-send .ic { stroke-width: 2.6; }
+.say-msg { min-height: 20px; margin: 10px 2px; color: var(--text-2); font-size: 14px; }
+.say-got { display: flex; flex-wrap: wrap; gap: 8px; }
+.say-got button { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 11px 0 14px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 15px; font-weight: 650; }
+.say-got .ic { width: 15px; height: 15px; }
+.say-eg { display: grid; gap: 8px; }
+.say-eg button { min-height: 46px; padding: 10px 14px; border-radius: 14px; background: var(--s2); font-size: 15px; font-weight: 550; text-align: left; }
+.say-fit { margin-top: 14px; background: var(--s2); box-shadow: none; }
+.say-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 20px; }
+.say-top b { font-weight: 700; letter-spacing: -.02em; }
+.say-top span { font-size: 24px; font-weight: 700; white-space: nowrap; }
+.say-top s { color: var(--text-3); font-size: 16px; font-weight: 550; }
+.say-top small { font-size: 14px; font-weight: 550; color: var(--text-2); }
+.say-fit .muted { margin-top: 2px; font-size: 14.5px; }
+.say-fit ul { margin-top: 10px; padding: 0; list-style: none; }
+.say-fit li { display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.say-fit li s { grid-column: 1 / -1; color: var(--text-3); font-size: 13.5px; }
+.say-fit li b { min-width: 0; font-size: 15.5px; font-weight: 650; line-height: 1.25; }
+.say-fit li > span { font-size: 15px; font-weight: 650; text-align: right; }
+.say-fit li > span small { display: block; color: var(--text-2); font-size: 13px; font-weight: 550; }
+.say-fit li > small { grid-column: 1 / -1; color: var(--text-2); font-size: 13.5px; line-height: 1.35; }
+.say-fit li:is(.swap, .eased) > span { color: var(--accent-text); }
+.say-fit li.out b { color: var(--text-3); font-weight: 550; text-decoration: line-through; }
+.say-taps { margin-top: 16px; }
+.say-taps summary { min-height: 44px; padding: 10px 2px; color: var(--accent-text); font-size: 15px; font-weight: 650; cursor: pointer; }
+.offs.plain button { min-height: 42px; }
+.offs.plain [aria-pressed=true] { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.say-stop { margin-top: 16px; padding: 18px 16px; border-radius: var(--r); background: var(--danger-soft); box-shadow: inset 0 0 0 1.5px var(--danger); }
+.say-stop h3 { font-size: 24px; font-weight: 750; letter-spacing: -.03em; }
+.say-stop p { margin-top: 8px; font-size: 16px; }

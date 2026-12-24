@@ -8,6 +8,10 @@ Environment=PORT=4002
 Environment=REP_DATA_DIR=%h/homelab/rep-sync/data
 Environment=ALLOWED_ORIGINS=https://dammyog.github.io,https://rep.dammyog.net
 Environment=NODE_NO_WARNINGS=1
+# Claude, for accounts you switch on with admin.mjs: the full path from `which claude`, signed in as this user.
+# Or put CLAUDE_BIN and CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) in the file below.
+Environment=CLAUDE_BIN=claude
+EnvironmentFile=-%h/homelab/rep-sync/.env
 Restart=on-failure
 RestartSec=5
 

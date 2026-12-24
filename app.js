@@ -139,12 +139,21 @@ const fmtNum = n => (n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` 
 const lastTime = id => db.workouts.find(w => w.ex.some(x => x.id === id))?.ex.find(x => x.id === id);
 // Every earlier time you did an exercise, newest first, and what the coach suggests for it (see coach.js).
 // Each past entry carries how that whole workout felt (sf), from the check-in after it.
-const pastOf = id => db.workouts.flatMap(w => w.ex.filter(x => x.id === id).map(x => (w.feel ? { ...x, sf: w.feel } : x)));
+// Sessions Rep made lighter on purpose (sore, tired, small dumbbells) don't count against you, unless there is nothing else.
+const pastOf = id => {
+  const all = db.workouts.flatMap(w => w.ex.filter(x => x.id === id).map(x => (w.feel ? { ...x, sf: w.feel } : x))), full = all.filter(x => !x.ease && !x.cap);
+  return full.length ? full : all;
+};
 // How often you've done each exercise, so new plans and swaps prefer the ones you already know.
 const knownCounts = () => { const c = {}; for (const w of db.workouts) for (const x of w.ex) if (x.sets.length) c[x.id] = (c[x.id] || 0) + 1; return c };
 const routineOf = w => db.routines.find(r => sameRoutine(w, r));
 const tuneOf = r => (r && db.tune?.[r.id]) || 0;
-const tip = x => suggest(x, find(x.id), pastOf(x.id), db.profile);
+const tip = x => {
+  const sg = suggest(x, find(x.id), pastOf(x.id), db.profile);
+  if (!sg?.w || !(x.ease || x.cap)) return sg;
+  const k = kindOf(find(x.id)), kk = k && k !== 'bw' ? k : 'machine';
+  return { ...sg, w: x.cap ? Math.min(x.cap, sg.w) : roundW(kk, sg.w * x.ease), r: x.t?.r || sg.r, dir: 'down', why: x.why || 'Lighter today.' };
+};
 const wTxt = w => (w > 0 ? `${w} lbs` : 'Bodyweight');
 const FEEL = [['easy', 'Too easy'], ['ok', 'Just right'], ['hard', 'Too hard']];
 const pic = (p, attrs = '') => `<img src="${p.startsWith('http') ? p : IMG + p}"${p.includes('wger.de') ? '' : ' crossorigin="anonymous"'} ${attrs}>`;
@@ -192,6 +201,7 @@ const ICONS = {
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
   swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+  chat: '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4v-4H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5z"/><path d="M8.5 10.5h7"/>',
   cloud: '<path d="M7 18.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 10a4.25 4.25 0 0 1 .5 8.5z"/>',
 };
 const icon = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -380,7 +390,8 @@ function hero() {
       ${chips(groupsOf(r.ex).slice(0, 3))}
       ${faces(r.ex)}
       <button class="btn primary big" data-act="run" data-id="${r.id}">${icon('play')}Start workout</button>
-      <button class="btn quiet" data-act="routine" data-id="${r.id}">Preview exercises</button>
+      <div class="hero-two"><button class="btn quiet" data-act="routine" data-id="${r.id}">Preview exercises</button>
+      <button class="btn quiet" data-act="say-start" data-id="${r.id}">${icon('chat')}Different today?</button></div>
     </section>
     ${todo.slice(1).map(s => s.r).map(o => `<button class="row-card" data-act="run" data-id="${o.id}">
       <span class="tile">${icon('play')}</span><span><b>Also today: ${esc(o.name)}</b><small>${plural(o.ex.length, 'exercise')}</small></span>${icon('chev', 'ic chev')}</button>`).join('')}`;
@@ -666,7 +677,8 @@ function overview() {
     <button class="btn primary" data-act="pick">${icon('plus')}Add exercises</button></div>`;
   return `
   ${locBar(a)}
-  ${setCount(a) ? '' : startNote(a)}
+  ${sayBar(a)}
+  ${setCount(a) ? '' : soreAsk(a) + startNote(a)}
   <ul class="ex-list">${a.ex.map((x, j) => `<li class="${x.sets.length ? '' : 'can-swap'}"><button class="ex-card${j === n ? ' next' : ''}${isDone(x) ? ' done' : ''}" data-act="cur" data-i="${j}">
     <span class="thumb">${thumb(find(x.id))}</span>
     <span class="ex-main"><b>${esc(x.n)}</b>
@@ -704,6 +716,7 @@ function step(x, i) {
     </div>
   </div>
   ${!c && (x.off || gearNote(x.id)) ? `<div class="note-card warn">${icon('swap')}<p>${x.off ? 'You said this felt off last time.' : `${gearNote(x.id)}.`}</p><button class="chip-btn" data-act="swap" data-i="${i}">${x.off ? 'Try a swap' : 'Swap it'}</button></div>` : ''}
+  ${x.why && !(sg && (x.ease || x.cap)) ? `<div class="note-card">${icon('chat')}<p>${esc(x.why)}</p></div>` : ''}
   ${sg ? coachCard(sg) : ''}
   ${u !== 'reps' && !done ? holdCard(x, i, seed.r) : ''}
   <div class="set-table">
@@ -727,6 +740,7 @@ function step(x, i) {
   <div class="ex-tools">
     ${done ? `<button class="chip-btn" data-act="more" data-i="${i}">${icon('plus')}Add a set</button>` : ''}
     ${c ? '' : `<button class="chip-btn" data-act="swap" data-i="${i}">${icon('swap')}Swap</button>`}
+    ${canSay(a) ? `<button class="chip-btn" data-act="say">${icon('chat')}Tell Rep</button>` : ''}
     <button class="chip-btn danger" data-act="rm-ex" data-i="${i}">${icon('trash')}Remove</button>
   </div>
   <div class="foot-bar">${a.rest ? restDock() : ''}
@@ -741,9 +755,10 @@ function locBar(a) {
   const loc = a.loc || defaultLoc(), n = a.ex.filter(x => x.was).length;
   const lines = { gym: 'Your routine as planned.', home: `Fits your home equipment${n ? `, ${plural(n, 'exercise')} swapped` : ''}.`,
     quiet: `No jumping or stomping${n ? `, ${plural(n, 'exercise')} swapped` : ''}. Set the dumbbells down gently between sets.` };
+  const line = a.gear?.label ? `${a.gear.label}: ${a.gear.note.toLowerCase()}${n ? `, ${plural(n, 'exercise')} swapped` : ''}.` : loc === 'gym' && a.gear ? `Working around the rack${n ? `, ${plural(n, 'exercise')} swapped` : ''}.` : loc === 'gym' && !isPlain(a.say) ? 'Your usual gym.' : lines[loc];
   return `<div class="loc-bar"><nav class="seg loc" aria-label="Where are you training today?">${LOCS.map(([v, l]) =>
-    `<button data-act="loc" data-v="${v}" aria-pressed="${v === loc}">${l}</button>`).join('')}</nav>
-    <p class="loc-note">${lines[loc]}</p></div>`;
+    `<button data-act="loc" data-v="${v}" aria-pressed="${v === loc && !a.gear?.label}">${l}</button>`).join('')}</nav>
+    <p class="loc-note">${line}</p></div>`;
 }
 
 function coachCard(sg, label = 'Suggested today') {
@@ -996,6 +1011,8 @@ function startNote(a) {
   const lines = [];
   if (a.tune > 0) lines.push(`Your last check-ins felt easy, so ${plural(a.tune, 'more set')} on the first two lifts.`);
   if (a.tune < 0) lines.push('Your last check-in felt too hard, so 1 less set on the smaller lifts.');
+  const c = a.ex.find(x => x.carry);
+  if (c) lines.push(`${esc(c.n)} is here because time ran out on it last time.`);
   if (off.length) lines.push(`You said ${off.join(' and ')} felt off last time. Open ${off.length > 1 ? 'them' : 'it'} to try a swap.`);
   return lines.length ? `<div class="note-card">${icon('sparkle')}<p>${lines.join(' ')}</p></div>` : '';
 }
@@ -1014,7 +1031,8 @@ const homeGear = () => ({ equip: equipOf() !== 'gym' ? equipOf() : db.profile?.h
 const LOCS = [['gym', 'Gym'], ['home', 'Home'], ['quiet', 'Quiet home']];
 const gearFor = loc => (loc === 'gym' ? { equip: 'gym', kit: [] } : { ...homeGear(), quiet: loc === 'quiet' });
 const profGear = () => ({ equip: equipOf(), kit: kitOf() });
-const gearNow = () => (db.active?.loc ? gearFor(db.active.loc) : profGear());
+// a.gear: what today's place has, when you told Rep (a hotel gym, or your gym with the rack taken).
+const gearNow = () => db.active?.gear || (db.active?.loc ? gearFor(db.active.loc) : profGear());
 const defaultLoc = () => db.loc || (equipOf() === 'gym' ? 'gym' : 'home');
 const NOISY = /jump|\bhops?\b|bound|skip|plyo|burpee|slam|throw|toss|sprint|explosive|handstand/i;
 const noisy = id => { const e = find(id); return NOISY.test(`${id.replace(/_/g, ' ')} ${e?.n || ''} ${(e?.s || []).slice(0, 2).join(' ')}`) };
@@ -1027,6 +1045,7 @@ function gearNote(id, g = gearNow()) {
   if (!EQUIP_OK[g.equip](e)) return `Needs ${/barbell|e-z/.test(e.e) ? 'a barbell' : /cable/.test(e.e) ? 'a cable machine' : /machine/.test(e.e) ? 'a machine' : 'equipment you don’t have at home'}`;
   if (!fits(id, g.equip, g.kit, e.s)) return `Needs ${GEAR[needOf(id, e.s)] || 'equipment you don’t have'}`;
   if (g.quiet && noisy(id)) return 'Too loud for quiet mode';
+  if (g.no?.includes(kindOf(e))) return 'The rack is taken';
   return '';
 }
 const canDo = (id, g = gearNow()) => !gearNote(id, g);
@@ -1049,9 +1068,167 @@ function adapt(a, loc) {
   });
 }
 
+// --- say it: tell Rep what's different today ---
+// say.js reads the words and refits the day; this part keeps it in the workout and draws it.
+// While a day is changed, a.base is the plan it started from, each exercise's b is its place in it,
+// and a.say is what you said. So every change starts from the plan again, and taking it back restores it.
+const canSay = a => !isStretchDay(a) && a.ex.length > 0;
+function sayGear(a, c) {
+  const p = PLACES[c.place], loc = p && !p.gear ? c.place : a.loc0 || a.loc || defaultLoc();
+  const g = p?.gear ? { ...p.gear, label: p.label, note: p.note } : gearFor(loc);
+  return { loc, own: !!p?.gear || !!c.rack, g: c.rack ? { ...g, no: ['bar'] } : g };
+}
+const planOf = a => a.base || a.ex.map(x => ({ id: x.p?.id || x.id, n: x.p?.n || x.n, ...(x.t ? { t: x.t } : {}), ...(x.off ? { off: 1 } : {}) }));
+// What the day would look like with these fields. Changes nothing.
+function trySay(a, c) {
+  const base = planOf(a), { g } = sayGear(a, c), done = {}, known = knownCounts();
+  a.ex.forEach((x, i) => { if (x.sets.length) done[a.base ? x.b : i] = { id: x.id, n: x.n, sets: x.sets.length } });
+  return fitDay(base, c, { find, why: id => gearNote(id, g), known: id => !!known[id],
+    swaps: (id, inUse) => swapAllOptions({ id }, inUse, g).map(o => o.id),
+    weight: (id, t) => suggest({ id, t }, find(id), pastOf(id), db.profile)?.w || 0 }, done);
+}
+function applySay(a, c) {
+  a.loc0 ||= a.loc || defaultLoc();
+  if (!a.base) { a.base = planOf(a); a.ex.forEach((x, i) => { x.b = i }) }
+  // Exercises you added since then join the plan.
+  for (const x of a.ex) if (x.b == null) { x.b = a.base.length; a.base.push({ id: x.id, n: x.n, ...(x.t ? { t: x.t } : {}) }) }
+  const fit = trySay(a, c), cur = a.ex[a.cur]?.b, hold = a.ex[a.hold?.i]?.b, { loc, own, g } = sayGear(a, c);
+  const next = [];
+  for (const row of fit.rows) {
+    const old = a.ex.find(x => x.b === row.i), b = a.base[row.i];
+    if (row.state === 'kept' || row.state === 'ended') {
+      const { why, ...x } = old;
+      if (b.t) x.t = row.state === 'ended' ? { ...b.t, s: x.sets.length } : b.t;
+      if (row.state === 'ended') delete x.more;
+      next.push({ ...x, ...(row.why ? { why: row.why } : {}) });
+    } else if (row.id) {
+      const same = row.id === b.id;
+      next.push({ id: row.id, n: row.n, ...(row.t ? { t: row.t } : {}), sets: [], b: row.i, ...(same ? (b.off ? { off: 1 } : {}) : { was: b.n }),
+        ...(row.why ? { why: row.why } : {}), ...(row.ease ? { ease: row.ease } : {}), ...(row.cap ? { cap: row.cap } : {}) });
+    } else if (row.cause === 'gear' && !c.place) next.push({ id: b.id, n: b.n, ...(b.t ? { t: b.t } : {}), sets: [], b: row.i }); // no swap: it stays, with its warning
+  }
+  a.ex = next; a.say = c; a.loc = loc; a.said = sayLine(fit, c);
+  if (own) a.gear = g; else delete a.gear;
+  if (fit.cut) a.cut = { ...fit.cut.was, t: fit.cut.t }; else delete a.cut;
+  const at = b => { const i = next.findIndex(x => x.b === b); return i < 0 ? null : i };
+  a.cur = cur == null ? null : at(cur);
+  if (a.hold) { const i = hold == null ? null : at(hold); if (i == null) { a.hold = null; keepAwake(false) } else a.hold.i = i }
+}
+// An exercise you remove leaves the plan too, so telling Rep something later doesn't bring it back.
+function forget(a, x) {
+  if (!a.base || x.b == null) return;
+  const k = x.b, shift = l => (l || []).filter(i => i !== k).map(i => (i > k ? i - 1 : i));
+  a.base.splice(k, 1);
+  for (const y of a.ex) if (y.b > k) y.b--;
+  a.say = { ...a.say, swap: shift(a.say.swap), drop: shift(a.say.drop) };
+}
+// At the end: remember what was sore, and what time ran out on.
+function wrapSay(a) {
+  for (const j of a.say?.sore || []) (db.sore ||= {})[j] = { since: db.sore?.[j]?.since || a.start, last: a.start };
+  if (a.cut && !a.ex.some(x => x.id === a.cut.id && x.sets.length)) db.carry = { ...a.cut, at: a.start };
+  if (isPlain(a.say)) delete a.say;
+  delete a.said;
+}
+// The exercise time ran out on joins the next workout, unless that one trains the same muscle anyway.
+function carryIn(a) {
+  const c = db.carry; delete db.carry;
+  if (!c || Date.now() - new Date(c.at) > 7 * 864e5 || !find(c.id)) return;
+  const m = find(c.id).m?.[0];
+  if (a.ex.some(x => x.id === c.id || (m && find(x.id)?.m?.[0] === m))) return;
+  const at = a.ex.findIndex(x => unit(x) !== 'reps'); // before stretches and cardio
+  a.ex.splice(at < 0 ? a.ex.length : at, 0, { id: c.id, n: c.n, ...(c.t ? { t: { ...c.t, s: Math.min(3, c.t.s || 3) } } : {}), sets: [], carry: 1 });
+}
+// Before the first set: was something sore last time, and does today load it?
+function soreAsk(a) {
+  if (!canSay(a)) return '';
+  const now = Date.now(), j = Object.keys(db.sore || {}).find(j => JOINTS[j] && !a.say?.sore?.includes(j) && now - new Date(db.sore[j].last) < 14 * 864e5
+    && a.ex.some(x => loads(find(x.id)).has(j)));
+  if (!j) return '';
+  const { since, last } = db.sore[j], days = Math.floor((now - new Date(since)) / 864e5);
+  return `<div class="note-card sore-ask">${icon('chat')}<p>Your ${JOINTS[j]} was sore on ${day(last)}. How is it today?${days >= 7 ? ` It has been bothering you for ${days} days, so it's worth having a doctor or physical therapist look at it.` : ''}</p>
+    <div class="two"><button class="chip-btn" data-act="sore-yes" data-j="${j}">Still sore</button><button class="chip-btn" data-act="sore-no" data-j="${j}">It's fine</button></div></div>`;
+}
+function sayBar(a) {
+  if (!canSay(a)) return '';
+  if (isPlain(a.say)) return `<button class="say-bar" data-act="say">${icon('chat')}<span>Sore? Short on time? Tell Rep</span></button>`;
+  const names = a.base.map(x => x.n);
+  return `<button class="say-now" data-act="say"><span class="say-chips">${sayChips(a.say, names).map(([, l]) => `<i>${esc(l)}</i>`).join('')}</span>
+    <small>${esc(a.said)}</small><b>Change</b></button>`;
+}
+
+const SAY_EG = ["My shoulder's sore and I only have 25 minutes", 'Hotel gym, dumbbells up to 50', 'Slept four hours, go easy on me', "Someone's camped in the rack"];
+const SAY_TAPS = [['Sore', 'sore', Object.entries(JOINTS).map(([k, v]) => [k, cap(v)])], ['Time left', 'min', [[15, '15 min'], [25, '25 min'], [35, '35 min'], [45, '45 min']]],
+  ['Where', 'place', Object.entries(PLACES).map(([k, v]) => [k, v.label])], ['Today', 'more', [['tired', 'Low energy'], ['rack', 'Rack is taken']]]];
+// The open sheet: c = the fields so far, msg = who read it, stop = a red-flag word was said, hit = joints named with it.
+let sayS = null, aiOff = false;
+const canAsk = () => !!acct.token && !aiOff && navigator.onLine !== false;
+function saySheet() {
+  sayS = { c: { ...emptySay(), ...structuredClone(db.active.say || {}) }, msg: '', stop: null, hit: [], n: 0 };
+  open(`<h2>What's different today?</h2>
+    <form id="say" class="say-form" autocomplete="off"><input name="q" enterkeyhint="send" maxlength="300" placeholder="Shoulder's sore, 25 minutes" aria-label="Tell Rep about today"${isPlain(sayS.c) ? ' autofocus' : ''}>
+      <button class="say-send" aria-label="Send">${icon('up')}</button></form>
+    <div id="say-out">${sayOut()}</div>`, 'say');
+}
+function sayOut() {
+  const a = db.active, { c, stop, hit } = sayS, names = planOf(a).map(x => x.n);
+  if (stop) return `<section class="say-stop" role="alert"><h3>${stop === 'chest' ? 'Stop now' : 'Stop here for today'}</h3>
+    <p>${stop === 'chest' ? "Chest pain or trouble breathing isn't something to train through. If it doesn't pass right away, call 911 or your local emergency number."
+      : "Rep won't build a workout around that. Have a doctor or physical therapist check it before you load it again. Go today if you can't move it, it looks out of place, or it feels numb."}</p>
+    <div class="sheet-foot two"><button class="btn secondary big" data-act="${stop === 'injury' && hit.length ? 'say-ache' : 'say-clear'}">${stop === 'injury' && hit.length ? "It's only sore" : 'Not what I meant'}</button>
+      <button class="btn primary big" data-act="say-end">End workout</button></div></section>`;
+  const got = sayChips(c, names), was = !isPlain(a.say), fit = trySay(a, c), on = (k, v) => (k === 'sore' ? c.sore.includes(v) : k === 'more' ? !!c[v] : c[k] === v);
+  const changed = JSON.stringify(cleanSay(c, names.length)) !== JSON.stringify(cleanSay(a.say || emptySay(), names.length));
+  return `<p class="say-msg" role="status">${esc(sayS.msg || (got.length ? '' : 'Type it, use the mic on your keyboard, or tap below.'))}</p>
+    ${got.length ? `<div class="say-got" role="group" aria-label="What Rep heard. Tap one to take it back.">${got.map(([k, l]) => `<button data-act="say-drop" data-k="${k}" aria-label="Take back ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('')}</div>`
+      : `<div class="say-eg">${SAY_EG.map(t => `<button data-act="say-eg" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
+    ${got.length ? `<section class="card say-fit"><div class="say-top"><b>${esc(a.name || 'Workout')}</b><span class="num">${fit.min !== fit.was ? `<s>${fit.was}</s> ` : ''}${fit.min}<small> min</small></span></div>
+      <p class="muted">${esc(sayLine(fit, c))}</p>
+      <ul>${fit.rows.map(r => {
+        const sg = r.id && r.state !== 'kept' && r.state !== 'ended' ? tip({ id: r.id, n: r.n, t: r.t, ease: r.ease, cap: r.cap }) : null;
+        return `<li class="${r.state}">${r.state === 'swap' ? `<s>${esc(r.was.n)}</s>` : ''}<b>${esc(r.id ? r.n : r.was.n)}</b>
+          <span class="num">${!r.id ? '' : r.state === 'ended' ? 'Done' : r.state === 'kept' ? (r.left ? `${r.left} left` : 'Done') : r.t ? tgt(r.t) : ''}${sg?.w ? `<small>${sg.w} lbs</small>` : ''}</span>${r.why ? `<small>${esc(r.why)}</small>` : ''}</li>`;
+      }).join('')}</ul>
+      ${fit.cut ? `<p class="ci-note">${icon('history')}<span>${esc(fit.cut.was.n)} joins your next workout, unless that one trains the same muscle.</span></p>` : ''}</section>` : ''}
+    <details class="say-taps"${sayS.taps ? ' open' : ''}><summary>Tap it instead</summary>${SAY_TAPS.map(([h, k, o]) => `<h3 class="sheet-h">${h}</h3><div class="offs plain">${o.map(([v, l]) =>
+      `<button data-act="say-tap" data-k="${k}" data-v="${v}" aria-pressed="${on(k, v)}">${l}</button>`).join('')}</div>`).join('')}</details>
+    ${canAsk() ? '<p class="fine">You are signed in, so Claude reads your words too. They go to the Rep server with today\'s exercise names, and nothing else.</p>' : ''}
+    ${changed || got.length ? `<div class="sheet-foot${got.length ? ' two' : ''}">${got.length ? '<button class="btn secondary big" data-act="say-clear">Undo all</button>' : ''}
+      <button class="btn primary big" data-act="${changed ? 'say-use' : 'close'}">${changed ? (got.length ? 'Use this workout' : 'Back to my plan') : 'Keep it'}</button></div>` : was ? '' : ''}`;
+}
+function drawSay() {
+  const el = document.getElementById('say-out');
+  if (!el) return;
+  sayS.taps = !!el.querySelector('.say-taps')?.open;
+  el.innerHTML = sayOut();
+}
+function setSay(c) { sayS.c = c; sayS.stop = null; sayS.n++; drawSay() }
+// The phone reads it at once. For a signed-in account with Claude switched on, Claude reads it too and has the last word.
+async function readSay(text) {
+  const t = text.trim();
+  if (!t || !sayS) return;
+  const s = sayS, before = s.c, names = planOf(db.active).map(x => x.n), mine = hear(t, before, names), n = ++s.n;
+  if (mine.stop) { s.stop = mine.stop; s.hit = Object.keys(JOINT_RE).filter(j => JOINT_RE[j].test(t)); s.msg = ''; return drawSay() }
+  const none = JSON.stringify(cleanSay(mine, names.length)) === JSON.stringify(cleanSay(before, names.length));
+  const miss = "Rep didn't catch anything to change. Try a sore spot, your minutes or where you are.";
+  s.c = mine; s.stop = null; s.msg = canAsk() ? 'Claude is reading that…' : none ? miss : 'Here is what Rep heard.'; drawSay();
+  if (!canAsk()) return;
+  const r = await syncCall('POST', '/ai/say', { text: t, now: cleanSay(before, names.length), names }, 40000);
+  if (r.status === 403) aiOff = true;                       // this account doesn't have Claude switched on
+  if (s !== sayS || s.n !== n || !document.getElementById('say-out')) return; // you moved on meanwhile
+  if (r.status === 200) {
+    const c = cleanSay(r.body.say, names.length);
+    if (c.stop) { s.stop = c.stop; s.hit = Object.keys(JOINT_RE).filter(j => JOINT_RE[j].test(t)) }
+    delete c.stop;
+    const same = JSON.stringify(c) === JSON.stringify(cleanSay(before, names.length));
+    s.c = c; s.msg = same ? 'Claude found nothing in that to change.' : 'Read by Claude.';
+  } else s.msg = none ? miss : r.status === 429 ? r.body.message : `Here is what Rep heard.${r.status === 403 || r.status === 401 ? '' : ' Claude did not answer.'}`;
+  drawSay();
+}
+
 // Swaps: other exercises for the same job with your equipment, the ones you've done first.
 let swapAll = true;
-function swapOptions(x, inUse, g = gearNow()) {
+const swapOptions = (x, inUse, g = gearNow()) => swapAllOptions(x, inUse, g).slice(0, 8);
+function swapAllOptions(x, inUse, g) {
   const e = find(x.id), known = knownCounts();
   let ids = alternatives(x.id, g.equip, g.kit);
   if (CARDIO.gym.includes(x.id) || CARDIO.other.includes(x.id)) ids = [...CARDIO.gym, ...CARDIO.other];
@@ -1059,7 +1236,7 @@ function swapOptions(x, inUse, g = gearNow()) {
   if (ids.filter(id => canDo(id, g)).length < 3 && e?.m?.length) ids = [...ids, ...EX.filter(o => o.m?.[0] === e.m[0] && canDo(o.id, g) && !/stretch|smr|throw|toss|drill|stance|response|release|circles/i.test(o.n)).slice(0, 8).map(o => o.id)];
   return [...new Set(ids)].filter(id => id !== x.id && !inUse.has(id) && find(id) && canDo(id, g))
     .map((id, k) => ({ id, k, last: lastTime(id), n: known[id] || 0 }))
-    .sort((a, b) => b.n - a.n || a.k - b.k).slice(0, 8);
+    .sort((a, b) => b.n - a.n || a.k - b.k);
 }
 // where: 'active' (today's workout) or 'routine' (the routine you're editing).
 function swapSheet(i, where = 'active') {
@@ -1334,7 +1511,7 @@ function settings() {
 
 // What changes next session, now that this one is in History: weights going up first.
 function nextTime(w) {
-  const rows = w.ex.filter(x => unit(x) === 'reps').map(x => {
+  const rows = w.ex.filter(x => unit(x) === 'reps' && !x.ease && !x.cap).map(x => {
     const sg = tip(x), top = Math.max(0, ...x.sets.map(s => s.w || 0));
     if (!sg || (sg.dir !== 'up' && sg.dir !== 'down')) return null;
     if (top && sg.w === top) return null;
@@ -1399,7 +1576,9 @@ const act = {
   start() { db.active ||= { start: new Date().toISOString(), ex: [], loc: defaultLoc() }; save(); go('workout') },
   loc(b) {
     const a = db.active, before = a.ex.map(x => x.id).join();
-    adapt(a, b.dataset.v); save(); render();
+    if (a.base) { const c = { ...a.say }; delete c.place; delete c.dbMax; a.loc0 = db.loc = b.dataset.v; applySay(a, c) }
+    else adapt(a, b.dataset.v);
+    save(); render();
     const n = a.ex.filter(x => x.was).length;
     if (a.ex.map(x => x.id).join() !== before) toast(n ? `${plural(n, 'exercise')} swapped to fit` : 'Back to your routine');
   },
@@ -1440,6 +1619,7 @@ const act = {
     const off = new Set(db.workouts.find(w => sameRoutine(w, r))?.off || []);
     db.active = { start: new Date().toISOString(), name: r.name, rid: r.id, ...(n ? { tune: n } : {}),
       ex: applyTune(r.ex, n).map(x => ({ id: x.id, n: x.n, t: x.t, sets: [], ...(off.has(x.id) ? { off: 1 } : {}) })) };
+    carryIn(db.active);
     adapt(db.active, defaultLoc());
     save(); go('workout');
   },
@@ -1491,6 +1671,7 @@ const act = {
   async 'rm-ex'(b) {
     const x = db.active.ex[b.dataset.i];
     if (x.sets.length && !await ask(`Remove ${x.n}?`, `Its ${plural(x.sets.length, 'logged set')} will be removed too.`, 'Remove')) return;
+    forget(db.active, x);
     db.active.ex.splice(b.dataset.i, 1); db.active.cur = null; save(); go('workout');
   },
   'rm-set'(b) { db.active.ex[b.dataset.i].sets.splice(b.dataset.j, 1); save(); render(); toast('Set removed') },
@@ -1553,8 +1734,9 @@ const act = {
       const best = bestBefore(x.id), top = x.sets.length ? topSet(x) : null;
       return best && top && top.w > best ? [{ n: x.n, w: top.w }] : [];
     });
-    a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, p, ...x }) => x);
-    delete a.cur; delete a.rest; delete a.restTotal;
+    wrapSay(a);
+    a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, p, b, why, carry, ...x }) => x);
+    for (const k of ['cur', 'rest', 'restTotal', 'base', 'gear', 'loc0', 'cut', 'soreOk']) delete a[k];
     a.end = new Date().toISOString();
     if (isStretchDay(a)) a.noCheck = true; // nothing to tune from a stretch session
     db.workouts.unshift(a); db.active = null; save();
@@ -1663,12 +1845,41 @@ const act = {
     }
     const a = db.active, x = a.ex[i];
     if (!x || !e) return;
-    a.ex[i] = { id: e.id, n: e.n, ...(x.t ? { t: x.t } : {}), sets: [] };
-    const r = a.rid && db.routines.find(r => r.id === a.rid), y = swapAll && r?.ex.find(y => y.id === x.id);
+    // A swap you make by hand is the plan from here on, whatever you tell Rep later.
+    if (a.base?.[x.b]) Object.assign(a.base[x.b], { id: e.id, n: e.n });
+    a.ex[i] = { id: e.id, n: e.n, ...(x.t ? { t: x.t } : {}), sets: [], ...(x.b != null ? { b: x.b } : {}) };
+    const r = a.rid && db.routines.find(r => r.id === a.rid), y = swapAll && r?.ex.find(y => y.id === x.id || (x.was && y.n === x.was));
     if (y) { y.id = e.id; y.n = e.n }
     save(); sheet.close(); render();
     toast(y ? `Swapped in ${r.name}` : `Swapped for today`);
   },
+  // Say it: tell Rep what's different today (see say.js).
+  say() { if (!EX.length) return toast('Still loading exercises'); saySheet() },
+  'say-start'(b) { act.run(b); if (db.active?.rid === b.dataset.id) act.say() },
+  'say-eg'(b) { const q = document.querySelector('#say input'); q.value = b.dataset.t; readSay(b.dataset.t) },
+  'say-drop'(b) { setSay(unsay(sayS.c, b.dataset.k)) },
+  'say-tap'(b) {
+    const c = structuredClone(sayS.c), k = b.dataset.k, v = b.dataset.v;
+    if (k === 'sore') c.sore = c.sore.includes(v) ? c.sore.filter(j => j !== v) : [...c.sore, v];
+    else if (k === 'min') { if (c.min === +v) delete c.min; else c.min = +v }
+    else if (k === 'place') { delete c.dbMax; if (c.place === v) delete c.place; else c.place = v }
+    else if (c[v]) delete c[v]; else c[v] = true;
+    setSay(c);
+  },
+  'say-use'() {
+    const a = db.active, plain = isPlain(sayS.c);
+    applySay(a, sayS.c); a.cur = null; save(); sheet.close(); go('workout');
+    toast(plain ? 'Back to your plan' : 'Workout changed');
+  },
+  'say-clear'() { sayS.msg = ''; document.querySelector('#say input').value = ''; setSay(emptySay()) },
+  'say-ache'() { sayS.stop = null; setSay({ ...sayS.c, sore: [...new Set([...sayS.c.sore, ...sayS.hit])] }) },
+  'say-end'() {
+    const a = db.active;
+    a.say = { ...sayS.c, sore: [...new Set([...sayS.c.sore, ...sayS.hit])] };
+    sheet.close(); act.finish();
+  },
+  'sore-yes'(b) { const a = db.active, c = a.say || emptySay(); applySay(a, { ...c, sore: [...new Set([...c.sore, b.dataset.j])] }); save(); render(); toast('Workout changed') },
+  'sore-no'(b) { delete db.sore[b.dataset.j]; save(); render(); toast('Good to hear') },
   gear() { gearDraft = null; gearSheet() },
   'gear-eq'(b) { gearDraft.equip = b.dataset.v; document.getElementById('gear').innerHTML = gearBody() },
   'gear-kit'(b) {
@@ -1723,6 +1934,8 @@ document.addEventListener('submit', e => {
     const i = db.routines.findIndex(r => r.id === draft.id);
     if (i < 0) db.routines.push({ ...draft, id: 'r' + Date.now() }); else db.routines[i] = draft;
     save(); go('home'); toast('Routine saved');
+  } else if (f.id === 'say') {
+    f.elements.q.blur(); readSay(f.elements.q.value);
   } else if (f.id === 'acct') {
     const btns = f.querySelectorAll('button[name]'), msg = document.getElementById('acct-msg');
     btns.forEach(b => { b.disabled = true });

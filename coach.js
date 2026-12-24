@@ -206,4 +206,4 @@ function muscleLoad(workouts, find, now = Date.now(), days = 7) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { suggest, adjust, tuneSets, applyTune, repRange, kindOf, roundW, stepOf, startWeight, musclesOf, muscleLoad, levelOf, ZONE, feelOf };
+if (typeof module !== 'undefined') module.exports = { isLower, isSmall, suggest, adjust, tuneSets, applyTune, repRange, kindOf, roundW, stepOf, startWeight, musclesOf, muscleLoad, levelOf, ZONE, feelOf };
