@@ -11,7 +11,7 @@
 //   CLAUDE_BIN       claude   the Claude Code command, for accounts with Claude switched on
 //   AI_MODEL         haiku    the model that reads what people type
 //   AI_PHOTO_MODEL   sonnet   the model that looks at photos of a gym
-//   AI_WRITE_MODEL   sonnet   the model that writes up a stuck lift
+//   AI_WRITE_MODEL   sonnet   the model that writes up a stuck lift and your month
 //   AI_DAILY         60   questions one account may ask Claude in a day
 //
 // Claude is off for every account until you switch it on: node server/admin.mjs ai <username> on
@@ -26,7 +26,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { GYM_PROMPT, GYM_SYSTEM, SAY_SYSTEM, STUCK_SYSTEM, claudeRunner, cleanGymAnswer, cleanPhoto, cleanSayAnswer, cleanSayAsk, cleanStuckAnswer, cleanStuckAsk, readObject, sayPrompt, stuckPrompt } from './ai.mjs';
+import { GYM_PROMPT, GYM_SYSTEM, SAY_SYSTEM, STORY_SYSTEM, STUCK_SYSTEM, claudeRunner, cleanGymAnswer, cleanPhoto, cleanSayAnswer, cleanSayAsk, cleanStoryAnswer, cleanStoryAsk, cleanStuckAnswer, cleanStuckAsk, readObject, sayPrompt, storyPrompt, stuckPrompt } from './ai.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_DATA = 2 * 1024 * 1024;         // one person's saved data
@@ -176,6 +176,14 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
       return o ? { status: 200, body: { case: cleanStuckAnswer(o, asked) } } : fail(502, 'ai_failed', 'Claude did not answer.');
     },
 
+    // The words for a month in review. The app counted the numbers and has plain words for every slide.
+    'POST /ai/story': async (req, body) => {
+      const asked = cleanStoryAsk(body), { bad, text } = await askClaude(req, 'story', aiWriteModel, STORY_SYSTEM, asked && storyPrompt(asked));
+      if (bad) return bad;
+      const o = readObject(text);
+      return o ? { status: 200, body: { words: cleanStoryAnswer(o, asked) } } : fail(502, 'ai_failed', 'Claude did not answer.');
+    },
+
     'POST /signup': async (req, body, ip) => {
       if (!signupsOpen()) return fail(403, 'signups_closed', 'New accounts are closed right now. Ask Dami for one.');
       if (signupLimit.over(ip)) return fail(429, 'slow_down', 'Too many new accounts from here. Try again in an hour.');
@@ -295,7 +303,7 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
     requestLimit.hit(ip);
     const route = routes[`${req.method} ${path}`];
     if (!route) return send(404, { error: 'not_found' });
-    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : path === '/ai/gym' && whoami(req) ? 1_500_000 : path === '/ai/stuck' ? 12_000 : 4096; // photos only from signed-in people
+    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : path === '/ai/gym' && whoami(req) ? 1_500_000 : path === '/ai/stuck' || path === '/ai/story' ? 12_000 : 4096; // photos only from signed-in people
     if (length > max) return send(413, { error: 'too_big', message: 'That is more data than one account can hold.' });
     // JSON only: a plain web form on another site cannot send that without asking first.
     if (length && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(415, { error: 'not_json' });

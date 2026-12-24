@@ -1,6 +1,6 @@
 // Stale-while-revalidate: serve from cache instantly, refresh the cache in the background.
-const CACHE = 'rep-v14';
-const SHELL = ['./', 'index.html', 'style.css', 'plan.js', 'coach.js', 'gym.js', 'say.js', 'stuck.js', 'sync.js', 'app.js', 'exercises.json', 'wger.json', 'manifest.json', 'icon.png'];
+const CACHE = 'rep-v15';
+const SHELL = ['./', 'index.html', 'style.css', 'plan.js', 'coach.js', 'gym.js', 'say.js', 'stuck.js', 'month.js', 'sync.js', 'app.js', 'exercises.json', 'wger.json', 'manifest.json', 'icon.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' skips the browser's HTTP cache, so a new version never installs old files.

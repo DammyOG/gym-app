@@ -464,6 +464,8 @@ function home() {
   </header>
   ${hero()}
   ${ciPrompt()}
+  ${storyCard()}
+  ${goalCard()}
   ${stuckCard()}
   ${gearCard()}
   ${!db.active && (db.routines.length || db.workouts.length) ? `<button class="row-card quick" data-act="start">
@@ -512,6 +514,7 @@ function history() {
     <div class="stat">${icon('bolt')}<b class="num">${inMonth.length}</b><small>workouts this month</small></div>
     <div class="stat">${icon('clock')}<b class="num">${mins >= 60 ? `${(mins / 60).toFixed(1)}` : Math.round(mins)}</b><small>${mins >= 60 ? 'hours' : 'minutes'} this month</small></div>
   </section>` : ''}
+  ${storyRow(selDay.slice(0, 7))}
   <section class="card cal">
     <div class="week-top"><h2 id="month">${month(sel)}</h2><span class="muted">Swipe for past weeks</span></div>
     <div class="strip" id="strip">${weeks.map(m => {
@@ -720,6 +723,7 @@ function step(x, i) {
   ${!c && (x.off || gearNote(x.id)) ? `<div class="note-card warn">${icon('swap')}<p>${x.off ? 'You said this felt off last time.' : `${gearNote(x.id)}.`}</p><button class="chip-btn" data-act="swap" data-i="${i}">${x.off ? 'Try a swap' : 'Swap it'}</button></div>` : ''}
   ${x.why && !(sg && (x.ease || x.cap)) ? `<div class="note-card">${icon('chat')}<p>${esc(x.why)}</p></div>` : ''}
   ${sg ? coachCard(sg) : ''}
+  ${c ? '' : goalNote(x)}
   ${u !== 'reps' && !done ? holdCard(x, i, seed.r) : ''}
   <div class="set-table">
     <div class="st-head"><span>Set</span><span>Last time</span><span>${u === 'reps' ? 'lbs × reps' : `lbs × ${u}`}</span><span></span></div>
@@ -1393,6 +1397,132 @@ async function askStuck(text) {
 }
 const keepTold = () => { const { sleep, food } = stuckS.told; db.told = { ...(sleep ? { sleep } : {}), ...(food ? { food } : {}), at: new Date().toISOString() }; save() };
 
+// --- your month ---
+// month.js counts the month and writes plain lines; this part draws the slides and keeps the goal you pick.
+// db.stories[ym] = { seen, words } and db.goals[ym] = the goal for that month.
+let storyS = null, storyMemo = null;
+const realWorkouts = () => db.workouts.filter(w => !isStretchDay(w));
+function monthNow(ym) {
+  const key = `${ym}|${db.workouts.length}|${db.workouts[0]?.start}|${dayKey(new Date())}|${EX.length}`;
+  if (storyMemo?.key !== key) storyMemo = { key, m: EX.length ? monthOf(realWorkouts(), find, ym) : null };
+  return storyMemo.m;
+}
+// In the first two weeks of a month, last month's story waits on Home until you've seen it.
+function storyCard() {
+  const now = new Date(), ym = ymAdd(ymOf(now), -1);
+  if (db.active || now.getDate() > 14 || db.stories?.[ym]?.seen || !monthNow(ym)) return '';
+  return `<button class="row-card ci-prompt story-row" data-act="story" data-ym="${ym}"><span class="tile">${icon('play')}</span><span><b>Your ${ymName(ym)}</b><small>Your month in training, in a minute</small></span>${icon('chev', 'ic chev')}</button>`;
+}
+const storyRow = ym => (monthNow(ym) ? `<button class="row-card story-row" data-act="story" data-ym="${ym}"><span class="tile">${icon('play')}</span><span><b>Your ${ymName(ym)}${ym === ymOf(new Date()) ? ' so far' : ''}</b><small>Your month in training, in a minute</small></span>${icon('chev', 'ic chev')}</button>` : '');
+const goalSet = () => { const ym = ymOf(new Date()); return db.goals?.[ym] || db.goals?.[ymAdd(ym, 1)] || null };
+function goalCard() {
+  const g = EX.length ? goalSet() : null;
+  if (!g || db.active) return '';
+  const n = goalNow(g, realWorkouts(), find);
+  return `<button class="card card-hit goal-card${n.done ? ' won' : ''}" data-act="goal"><span class="week-top"><b>${esc(g.t)}</b>${icon(n.done ? 'trophy' : 'chev', 'ic')}</span>
+    <span class="meter"><i style="width:${n.pct * 100}%"></i></span><small>${esc(n.done ? 'Done. You said it, you did it' : n.line)}</small></button>`;
+}
+const goalHow = g => (g.kind === 'lift' ? `Week by week: ${[...new Set([1, 2, 3, 4].map(k => stepAt(g, k)))].join(', ')} lbs.` : g.kind === 'days' ? `That's about ${Math.max(1, Math.round(g.n / ymDays(g.ym) * 7))} days a week. Home keeps count.`
+  : g.kind === 'part' ? `Rep adds ${find(g.id)?.n || 'an exercise'} to your workouts until you reach ${g.n} sets a week.` : 'Home keeps count after every workout.');
+// A goal for a neglected part: one exercise joins today's workout while the week is short of it.
+function goalIn(a) {
+  const g = db.goals?.[ymOf(new Date())];
+  if (g?.kind !== 'part' || !EX.length || isStretchDay(a) || !find(g.id) || !canDo(g.id, gearFor(defaultLoc()))) return;
+  const ms = PARTS.find(p => p[0] === g.part)[1], load = loadNow();
+  if (a.ex.some(x => x.id === g.id || ms.includes(find(x.id)?.m?.[0])) || Math.max(...ms.map(m => load[m]?.sets || 0)) >= g.n) return;
+  const at = a.ex.findIndex(x => unit(x) !== 'reps');
+  a.ex.splice(at < 0 ? a.ex.length : at, 0, { id: g.id, n: find(g.id).n, t: { s: 4, r: '10–15' }, sets: [], why: `For your goal: ${g.n} sets a week for your ${g.part}.` });
+}
+// On the lift itself: this week's stop on the way.
+function goalNote(x) {
+  const g = db.goals?.[ymOf(new Date())];
+  if (g?.kind !== 'lift' || g.id !== x.id || isFix(x.id)) return '';
+  return `<div class="note-card">${icon('trophy')}<p>${esc(g.t)}. This week's stop is ${stepAt(g, weekOf(Date.now()))} lbs, if today's sets feel good.</p></div>`;
+}
+
+const HEAVY_PIC = {
+  car: '<path d="M3 14q0-4 5-5l5-5q1-1 3-1h9q2 0 3 1l5 5q5 1 5 4v2H3z" fill="#fff"/><path d="M12 9l3-3h4v3zM21 6h4l3 3h-7z" fill="#e4572e"/><circle cx="11" cy="16" r="4" fill="#5a1708"/><circle cx="29" cy="16" r="4" fill="#5a1708"/>',
+  bus: '<rect x="2" y="2" width="36" height="14" rx="3" fill="#fff"/><path d="M5 5h6v5H5zM13 5h6v5h-6zM21 5h6v5h-6zM29 5h6v5h-6z" fill="#e4572e"/><circle cx="11" cy="17" r="3.5" fill="#5a1708"/><circle cx="29" cy="17" r="3.5" fill="#5a1708"/>',
+  piano: '<path d="M6 2h28v9h3v4h-2v5h-3v-5H8v5H5v-5H3v-4h3z" fill="#fff"/><path d="M8 12h24v2H8z" fill="#5a1708"/>',
+  plate: '<circle cx="20" cy="11" r="10" fill="#fff"/><circle cx="20" cy="11" r="6.5" fill="none" stroke="#e4572e" stroke-width="1.6"/><circle cx="20" cy="11" r="2" fill="#5a1708"/>',
+};
+function storyBody(m) {
+  const max = Math.max(1, m.parts[0].sets), gone = new Set(m.missed ? PARTS.find(p => p[0] === m.missed.k)[1] : []);
+  const cls = k => (gone.has(k) ? 'z' : ((m.load[k]?.sets || 0) / max > 0.66 ? 'a' : (m.load[k]?.sets || 0) / max > 0.33 ? 'b' : m.load[k]?.sets ? 'c' : 'n'));
+  const half = l => l.map(([k, d]) => `<path d="${d}" class="${k === 'body' ? 'n' : cls(k)}"/>`).join('');
+  return `<svg class="st-body" viewBox="38 6 264 272" role="img" aria-label="Muscle map of the month">
+    <circle cx="100" cy="21" r="14" class="n"/>${half(FRONT_HALF)}<g transform="matrix(-1 0 0 1 200 0)">${half(FRONT_HALF)}</g>
+    <g transform="translate(-60 0)"><circle cx="300" cy="21" r="14" class="n"/>${half(BACK_HALF)}<g transform="matrix(-1 0 0 1 600 0)">${half(BACK_HALF)}</g></g></svg>`;
+}
+// Each slide: [background, text color, what goes between the title and the line, the title first or after].
+const SLIDE = {
+  days: m => ['#d6ff3b', '#0b0c0e', `<div class="st-cal" role="img" aria-label="${m.days.length} training days">${'<b></b>'.repeat((new Date(`${m.ym}-01T12:00`).getDay() + 6) % 7)}${Array.from({ length: ymDays(m.ym) }, (_, i) => `<i class="${m.days.includes(i + 1) ? 'on' : ''}">${i + 1}</i>`).join('')}</div>`],
+  lbs: m => ['#c8431b', '#fff', `<div class="st-things" role="img" aria-label="${m.heavy.n} ${m.heavy.name}">${Array.from({ length: Math.min(36, m.heavy.n) }, (_, i) => `<svg viewBox="0 0 40 22" style="animation-delay:${i * 35}ms" aria-hidden="true">${HEAVY_PIC[m.heavy.k]}</svg>`).join('')}</div>`, `<div class="huge num" data-count="${m.lbs}">${m.lbs.toLocaleString('en-US')}</div>`],
+  race: m => ['#1c4bd1', '#fff', `<div class="st-race">${m.race.map((r, i) => { const top = Math.max(r.was, r.now); return `<div><span>${esc(r.n.replace(/ - .*$/, ''))}<span class="num">${r.was} → ${r.now}</span></span><i class="old" style="width:${r.was / top * 100}%"></i><i style="width:${r.now / top * 100}%;animation-delay:${i * 150}ms"></i></div>` }).join('')}</div>`],
+  body: m => ['#10231c', '#fff', storyBody(m)],
+  fix: () => ['#0b0c0e', '#fff', `<div class="st-mark">${icon('search')}</div>`],
+  best: m => ['#6b2fb3', '#fff', '', `<p class="st-when">${day(m.best.start, true)}</p><div class="huge num">${m.best.w} × ${m.best.r}</div><p class="st-lift">${esc(m.best.n.replace(/ - .*$/, ''))}</p>`],
+  goal: () => ['#0a6a5c', '#fff', `<div class="st-mark">${icon('trophy')}</div>`],
+};
+function storySheet(ym) {
+  const m = monthNow(ym);
+  if (!m) return;
+  const so = ym === ymOf(new Date()), g0 = db.goals?.[ym], end = so ? Date.now() : +new Date(`${ym}-${ymDays(ym)}T23:00`);
+  const last = g0 && !so ? { g: g0, ...goalNow(g0, realWorkouts(), find, end) } : null;
+  const fixes = (db.fixes || []).filter(f => ymOf(f.end) === ym), g = profGear(), known = knownCounts();
+  const pick = ps => { for (const p of ps) { const id = choose(p, g.equip, known, new Set(), new Set(), g.kit); if (id && find(id) && canDo(id, g)) return id } return null };
+  const slides = slidesOf(m, { last, fixes, so });
+  storyS = { ym, m, so, slides, i: 0, words: (!so && db.stories?.[ym]?.words) || {}, goals: goalsFor(m, find, { pick, perWeek: new Set(db.routines.flatMap(r => r.days)).size }) };
+  open('<div id="story" tabindex="-1"></div>', 'story');
+  drawStory();
+  if (canAsk() && !Object.keys(storyS.words).length) writeStory();
+}
+function drawStory() {
+  const el = document.getElementById('story'), S = storyS;
+  if (!el || !S) return;
+  const { m, slides, i } = S, n = slides.length + 2, s = slides[i - 1];
+  let bg = '#0b0c0e', fg = '#d6ff3b', html;
+  if (!i) html = `<div class="st-cover"><p>Your</p><div class="huge">${m.name}</div><p>${S.so ? 'So far. ' : ''}${plural(m.days.length, 'workout day')}, ${plural(m.sets, 'set')}, one minute.</p></div><p class="st-tap">Tap to start</p>`;
+  else if (s) {
+    const w = S.words[s.id] || s, [b, f, mid, first] = SLIDE[s.id](m);
+    [bg, fg] = [b, f]; s.shown = w;
+    html = `${first || ''}<h2>${esc(w.t)}</h2>${mid || '<div class="st-gap"></div>'}<p>${esc(w.p)}</p>`;
+  } else {
+    [bg, fg] = ['#f2b705', '#0b0c0e'];
+    const g0 = db.goals?.[S.goals[0].ym], on = g => g0 && g0.t === g.t;
+    html = `<h2>${g0 ? (S.goals[0].ym === ymOf(new Date()) ? 'It starts today' : `It starts ${ymName(g0.ym)} 1`) : `Pick what ${ymName(S.goals[0].ym)} is about`}</h2><p>${esc(g0 ? goalHow(g0) : 'Rep turns it into weekly steps on your Home.')}</p>
+      <div class="st-act">${S.goals.map((g, k) => `<button class="st-goal" data-act="story-goal" data-k="${k}" aria-pressed="${!!on(g)}"><b>${esc(g.t)}</b><small>${esc(g.s)}</small></button>`).join('')}
+      <button class="btn st-done" data-act="close">${g0 ? 'Done' : 'Not this month'}</button><button class="st-again" data-act="story-to" data-d="0">Watch again</button></div>`;
+  }
+  el.innerHTML = `<div class="st-bars" style="color:${fg}" role="img" aria-label="Slide ${i + 1} of ${n}">${Array.from({ length: n }, (_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="st-slide" style="background:${bg};color:${fg}">${html}</div>
+    ${i ? '<button class="st-hit" data-act="story-to" data-d="-1" aria-label="Back"></button>' : ''}${i < n - 1 ? `<button class="st-hit n${i ? '' : ' all'}" data-act="story-to" data-d="1" aria-label="Next"></button>` : ''}`;
+  sheet.style.setProperty('--st-fg', fg);
+  const c = el.querySelector('[data-count]');
+  if (c && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const to = +c.dataset.count, t0 = performance.now(), tick = t => { const p = Math.min(1, (t - t0) / 900); c.textContent = Math.round(to * (1 - (1 - p) ** 3)).toLocaleString('en-US'); if (p < 1 && c.isConnected) requestAnimationFrame(tick) };
+    requestAnimationFrame(tick);
+  }
+  if (i === n - 1 && !S.so && !db.stories?.[S.ym]?.seen) { (db.stories ||= {})[S.ym] = { ...db.stories[S.ym], seen: new Date().toISOString() }; save() }
+}
+// Claude writes the words while you look at the cover. A slide you are already on keeps the words it has.
+async function writeStory() {
+  const S = storyS, r = await syncCall('POST', '/ai/story', storyAsk(S.m, S.slides), 60000);
+  if (r.status === 403) aiOff = true;
+  if (r.status !== 200 || !r.body.words) return;
+  const words = Object.fromEntries(S.slides.filter(s => { const w = r.body.words[s.id]; return typeof w?.t === 'string' && typeof w.p === 'string' && w.t && w.p }).map(s => [s.id, { t: r.body.words[s.id].t, p: r.body.words[s.id].p }]));
+  if (!S.so && Object.keys(words).length) { (db.stories ||= {})[S.ym] = { ...db.stories[S.ym], words }; save() }
+  if (S !== storyS) return;
+  S.words = { ...words, ...Object.fromEntries(S.slides.filter(s => s.shown).map(s => [s.id, s.shown])) };
+}
+function goalSheet() {
+  const g = goalSet();
+  if (!g) return;
+  const n = goalNow(g, realWorkouts(), find);
+  open(`<p class="eyebrow">${ymName(g.ym)} goal</p><h2>${esc(g.t)}</h2><div class="meter big"><i style="width:${n.pct * 100}%"></i></div><p>${esc(n.done ? 'Done. You said it, you did it.' : `${n.line}.`)}</p><p class="muted">${esc(goalHow(g))}</p>
+    <div class="sheet-foot two"><button class="btn secondary big" data-act="goal-drop">Drop it</button><button class="btn primary big" data-act="close">Keep going</button></div>`);
+}
+
 // --- snap the gym ---
 // s: have = what this place has, ask = items Claude wasn't sure of, pins = where things are in the photo,
 // c = what you had already told Rep. The photo stays in memory while the sheet is open, and is never saved.
@@ -1582,7 +1712,7 @@ function open(html, cls = '') {
   sheet.scrollTop = 0;
 }
 sheet.addEventListener('click', e => e.target === sheet && sheet.close());
-sheet.addEventListener('close', () => { closeSnap(); if (askDone) { askDone(false); askDone = null } });
+sheet.addEventListener('close', () => { closeSnap(); if (storyS) { storyS = null; render() } if (askDone) { askDone(false); askDone = null } });
 // A small confirm sheet in place of the browser's dialog box. Resolves true only on the confirm button.
 function ask(title, body, ok, danger = true) {
   open(`<div class="ask">
@@ -1674,6 +1804,10 @@ function readChart(e) {
   dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
   document.getElementById('pgr').textContent = readout(p);
 }
+sheet.addEventListener('keydown', e => {
+  const d = storyS && { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (d) { e.preventDefault(); act['story-to']({ dataset: { d } }) }
+});
 sheet.addEventListener('pointerdown', readChart);
 sheet.addEventListener('pointermove', readChart);
 
@@ -1850,6 +1984,7 @@ const act = {
       ex: applyTune(r.ex, n).map(x => ({ id: x.id, n: x.n, t: x.t, sets: [], ...(off.has(x.id) ? { off: 1 } : {}) })) };
     carryIn(db.active);
     fixIn(db.active);
+    goalIn(db.active);
     adapt(db.active, defaultLoc());
     save(); go('workout');
   },
@@ -2086,6 +2221,11 @@ const act = {
     toast(y ? `Swapped in ${r.name}` : `Swapped for today`);
   },
   // Say it: tell Rep what's different today (see say.js).
+  story(b) { storySheet(b.dataset.ym) },
+  'story-to'(b) { const d = +b.dataset.d; storyS.i = d ? Math.max(0, Math.min(storyS.slides.length + 1, storyS.i + d)) : 0; drawStory(); document.getElementById('story').focus({ preventScroll: true }) },
+  'story-goal'(b) { const g = storyS.goals[b.dataset.k], on = db.goals?.[g.ym]?.t === g.t; (db.goals ||= {})[g.ym] = on ? null : g; save(); drawStory() },
+  goal() { goalSheet() },
+  'goal-drop'() { const g = goalSet(); if (g) db.goals[g.ym] = null; save(); sheet.close(); render() },
   stuck(b) { stuckSheet(b.dataset.id) },
   'stuck-pick'(b) { stuckS.pick = b.dataset.k; drawStuck() },
   'stuck-told'(b) {
