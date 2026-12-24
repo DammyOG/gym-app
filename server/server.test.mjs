@@ -6,6 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './server.mjs';
+import { duration, miles, num, readWorkouts, typeOf, when } from './watch.mjs';
 
 async function start(opts = {}) {
   let t = 1_700_000_000_000;
@@ -220,4 +221,72 @@ test('a stuck lift: known clues in, a known cause and a checked write-up back', 
   answer = { lead: 'helper', story: 'Try 185 lbs next week.' };
   assert.deepEqual(await go(), { lead: null, story: '', sleep: null, food: null, sore: [], stop: null }, 'a number or a cause that was not in the case is dropped');
   await s.stop();
+});
+
+const LINE = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join('|');
+const AT = '2023-11-14T17:00:00-05:00', TO = '2023-11-14T17:24:00-05:00';   // the test clock starts at 5:13 PM that day
+
+test('watch: a key of its own that can only hand in workouts', async () => {
+  const s = await start();
+  const me = (await s.call('POST', '/signup', { username: 'dami', password: 'correct horse' })).body.token;
+  const other = (await s.call('POST', '/signup', { username: 'friend', password: 'another pass' })).body.token;
+  assert.equal((await s.call('POST', '/watch/key')).status, 401);
+  const { key } = (await s.call('POST', '/watch/key', null, me)).body;
+  assert.match(key, /^rw_/);
+  const run = LINE({ type: 'Running', start: AT, end: '2023-11-14T17:12:00-05:00', time: '12:00', miles: '1.2 mi', kcal: '130 kcal', hr: '151.4', max: '168' });
+  s.tick(3600e3);
+  assert.equal((await s.call('POST', '/watch', { key: 'rw_' + 'x'.repeat(32), workouts: run })).status, 401);
+  assert.equal((await s.call('POST', '/watch', { workouts: run }, me)).status, 401, 'the account session is not a watch key');
+  let r = await s.call('POST', '/watch', { key, workouts: run });
+  assert.equal(r.status, 200); assert.deepEqual(r.body, { got: 1, fresh: 1, message: 'Rep got 1 new workout.' });
+  assert.equal((await s.call('POST', '/watch', { key, workouts: run.replace('1.2 mi', '').replace('151.4', '') })).body.fresh, 0, 'sent again');
+  const mine = (await s.call('GET', '/watch', null, me)).body;
+  assert.equal(mine.key, true); assert.ok(mine.seen); assert.equal(mine.items.length, 1);
+  assert.deepEqual(mine.items[0], { id: '2023-11-14T22:00:00.000Z run', t: 'run', name: 'Running', start: '2023-11-14T22:00:00.000Z', end: '2023-11-14T22:12:00.000Z', sec: 720, mi: 1.2, kcal: 130, hr: 151, max: 168 }, 'a blank never wipes what is known');
+  assert.deepEqual((await s.call('GET', '/watch', null, other)).body, { key: false, seen: null, items: [] });
+  assert.equal((await s.call('GET', '/data', null, key)).status, 401, 'the key opens nothing else');
+  assert.equal((await s.call('GET', '/watch', null, key)).status, 401);
+  r = await s.call('POST', '/watch', { key, workouts: run.replace(AT, 'Nov 14, 2023 at 5:00 PM') });
+  assert.equal(r.status, 422); assert.match(r.body.message, /ISO 8601/);
+  assert.equal((await s.call('POST', '/watch', { key, workouts: '' })).status, 422);
+  // A new key ends the old one, and so does turning it off.
+  const next = (await s.call('POST', '/watch/key', null, me)).body.key;
+  assert.equal((await s.call('POST', '/watch', { key, workouts: run })).status, 401);
+  assert.equal((await s.call('POST', '/watch', { key: next, workouts: run })).status, 200);
+  await s.call('DELETE', '/watch/key', null, me);
+  assert.equal((await s.call('POST', '/watch', { key: next, workouts: run })).status, 401);
+  assert.ok(!JSON.stringify(s.app.db.prepare('SELECT * FROM watch_keys').all()).includes('rw_'));
+  await s.stop();
+});
+
+test("watch: today's run, wrong keys are limited, and old workouts go", async () => {
+  const s = await start();
+  const me = (await s.call('POST', '/signup', { username: 'dami', password: 'correct horse' })).body.token, { key } = (await s.call('POST', '/watch/key', null, me)).body;
+  assert.deepEqual((await s.call('POST', '/watch/today', { key })).body, { minutes: 15, name: 'Easy run' });
+  const day = new Date(1_700_000_000_000).toLocaleDateString('en-CA');
+  await s.call('PUT', '/data', { baseRev: 0, data: { runPlan: { min: 20 }, ahead: { [day]: { n: 'Long run', min: 27 } } } }, me);
+  assert.deepEqual((await s.call('POST', '/watch/today', { key })).body, { minutes: 27, name: 'Long run' });
+  s.tick(2 * 86400e3);
+  assert.equal((await s.call('POST', '/watch/today', { key })).body.minutes, 20);
+  await s.call('POST', '/watch', { key, workouts: LINE({ type: 'Running', start: AT, end: TO }) });
+  assert.equal((await s.call('GET', '/watch', null, me)).body.items.length, 1);
+  s.tick(91 * 86400e3);
+  await s.call('POST', '/watch', { key, workouts: LINE({ type: 'Running', start: '2024-02-14T07:00:00-05:00', end: '2024-02-14T07:20:00-05:00' }) });
+  assert.equal(s.app.db.prepare('SELECT COUNT(*) AS n FROM watch').get().n, 1, 'over 90 days is dropped');
+  for (let i = 0; i < 20; i++) await s.call('POST', '/watch', { key: 'rw_' + 'y'.repeat(32), workouts: '' }, null, { 'x-forwarded-for': '8.8.8.8' });
+  assert.equal((await s.call('POST', '/watch', { key, workouts: '' }, null, { 'x-forwarded-for': '8.8.8.8' })).status, 429);
+  await s.stop();
+});
+
+test('watch: numbers and dates however the phone writes them', () => {
+  assert.equal(num('1,234.5'), 1234.5); assert.equal(num('1.234,5'), 1234.5); assert.equal(num('3,2 km'), 3.2); assert.equal(num('2,768 m'), 2768); assert.equal(num('152 count/min'), 152); assert.equal(num('n/a'), null);
+  assert.ok(when(AT)); assert.ok(when('2023-11-14T17:00:00-0500')); assert.ok(when('2023-11-14T22:00:00Z')); assert.equal(when('2023-11-14'), null); assert.equal(when('11/14/23, 5:00 PM'), null); assert.equal(when('2023-11-14T17:00:00'), null, 'no time zone is a guess');
+  for (const [txt, want] of [['24:30', 1470], ['0:24:30', 1470], ['24 min', 1440], ['24 min 30 sec', 1470], ['1470', 1470], ['24.5', 1470], ['0.408', 1469], ['', 1500], ['999999', 1500], ['3', 1500]]) assert.equal(duration(txt, 1500), want, txt);
+  assert.equal(miles('1.72 mi', 1200), 1.72); assert.equal(miles('3.2 km', 1200), 1.988); assert.equal(miles('3200 m', 1200), 1.988); assert.equal(miles('2', 1200), 2); assert.equal(miles('3218.7', 1200), 2); assert.equal(miles('', 1200), null); assert.equal(miles('0', 1200), null);
+  for (const [n, t] of [['Running', 'run'], ['Outdoor Run', 'run'], ['Indoor Run', 'run'], ['Traditional Strength Training', 'lift'], ['Functional Strength Training', 'lift'], ['Soccer', 'soccer'], ['American Football', 'other'], ['Walking', 'other'], ['', 'other']]) assert.equal(typeOf(n), t, n);
+  const now = Date.parse('2023-11-15T00:00:00Z'), line = LINE({ type: 'Running', start: AT, end: TO });
+  assert.equal(readWorkouts(Array(60).fill(line).join('\n'), now).items.length, 40, 'capped');
+  assert.equal(readWorkouts([line, line], now).items.length, 2, 'a list works too');
+  assert.equal(readWorkouts(line.replace(/2023/g, '2031'), now).items.length, 0, 'the future is not a workout');
+  for (const junk of [null, 42, {}, 'x', '=|=|', 'start=|end=', '|'.repeat(5000)]) assert.equal(readWorkouts(junk, now).items.length, 0);
 });

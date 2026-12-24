@@ -73,6 +73,7 @@ const idb = (() => {
 })();
 
 function save() {
+  if (db.runPlan && EX.length) db.ahead = runsAhead(); // for the shortcut that starts today's run on the watch
   db.saved = Date.now();
   noteGone(db, ids, db.saved); ids = idsOf(db);
   const json = JSON.stringify(db);
@@ -106,7 +107,7 @@ function restore() {
     quiz = fixQuiz(); ids = idsOf(db);
     try { localStorage.setItem('rep', json) } catch {}
     if (view === 'home') { view = startView(); render() }
-  }).catch(() => {}).then(() => syncNow());
+  }).catch(() => {}).then(() => syncAll());
 }
 
 // --- helpers ---
@@ -548,6 +549,7 @@ function history() {
       <div><b class="num">${setCount(w)}</b><small>sets</small></div>
       <div><b class="num">${fmtNum(volume(w))}</b><small>lbs moved</small></div>
     </div>
+    ${beatLine(w)}
     ${pexList(w)}
   </section>`).join('') : `<div class="empty-card center">${icon('history', 'ic big')}<p>${all.length ? 'Nothing logged this day.' : 'Finish a workout or a run and it shows up here.'}</p>${db.runPlan || all.length ? `<button class="btn quiet" data-act="run-log">Log a run</button>` : ''}</div>`}
   ${tabbar()}`;
@@ -1265,21 +1267,22 @@ const runBusy = () => { if (!db.run) return false; if (sheet.open) sheet.close()
 // This week, Monday first: which days are leg days (done, or coming up in your split), what you ran, and what is planned.
 function runWeek() {
   const now = Date.now(), start = monday(now), today = dayKey(now), { cycle, i } = queuePos(db.routines, db.workouts), { todo } = agenda();
-  const rp = db.runPlan, byDay = {}, legDays = new Set(db.workouts.filter(w => new Date(w.start) > now - 9 * 864e5 && legWorkout(w)).map(w => dayKey(w.start)));
+  const rp = db.runPlan, played = soccerDays(), byDay = {}, legDays = new Set(db.workouts.filter(w => new Date(w.start) > now - 9 * 864e5 && legWorkout(w)).map(w => dayKey(w.start)));
   for (const r of db.runs) if (new Date(r.start) >= start) (byDay[dayKey(r.start)] ||= []).push(r);
   let q = i;
   const days = DAYS.map((wd, n) => {
     const d = new Date(start); d.setDate(start.getDate() + n);
     const k = dayKey(d), slots = k < today ? 0 : k === today ? todo.length : cycle.filter(s => s.wd === wd).length, coming = Array.from({ length: slots }, () => cycle[q++ % cycle.length].r);
     const ran = byDay[k] || [];
-    return { key: k, wd, run: !!rp?.days.includes(wd) && k >= dayKey(rp.at), sport: !!rp?.sport?.includes(wd), legs: legDays.has(k) || coming.some(legRoutine), past: k < today, today: k === today,
+    return { key: k, wd, run: !!rp?.days.includes(wd) && k >= dayKey(rp.at), sport: !!rp?.sport?.includes(wd) || played.has(k), legs: legDays.has(k) || coming.some(legRoutine), past: k < today, today: k === today,
       ran, done: ran.reduce((s, r) => s + r.sec / 60, 0) };
   });
   const lv = rp ? runLevel(rp, db.runs, now) : { min: 0, light: false, week: 1 }, sun = new Date(start); sun.setDate(sun.getDate() - 1);
-  const plan = rp ? planRuns(rp, days, lv, { longest: longestLately(rp, db.runs, now), lastLegs: legDays.has(dayKey(sun)), lastSport: !!rp.sport?.includes(0),
+  const plan = rp ? planRuns(rp, days, lv, { longest: longestLately(rp, db.runs, now), lastLegs: legDays.has(dayKey(sun)), lastSport: !!rp.sport?.includes(0) || played.has(dayKey(sun)),
     hadLong: days.some(d => d.ran.some(r => r.k === 'long' || r.sec / 60 >= lv.min * 1.3)) }) : days.map(() => null);
   return { days, plan, lv, sum: days.reduce((s, d) => s + d.done, 0), goal: days.reduce((s, d, n) => s + (d.done || d.past ? Math.max(d.done, plan[n] && !plan[n].opt ? plan[n].min : 0) : plan[n] && !plan[n].opt ? plan[n].min : 0), 0) };
 }
+const runsAhead = () => { const w = runWeek(); return Object.fromEntries(w.days.map((d, i) => [d, w.plan[i]]).filter(([d, p]) => p && !d.past).map(([d, p]) => [d.key, { n: RUN_KIND[p.k].n, min: p.min }])) };
 const todayRun = () => { const w = runWeek(), n = w.days.findIndex(d => d.today); return { ...w.days[n], r: w.plan[n], lv: w.lv } };
 // Something hurt on a run in the last two days, and you haven't said it is fine since.
 const runHurt = () => { const r = db.runs[0]; return r?.hurt && Date.now() - new Date(r.end || r.start) < 2.5 * 864e5 && !(db.runOk > r.start) ? r : null };
@@ -1420,6 +1423,7 @@ function saveRun(f, d) {
   const start = mode === 'end' ? r.start : new Date(d.get('at')).toISOString();
   if (new Date(start) > Date.now()) return bad("That's in the future.");
   const run = { ...r, start, end: mode === 'end' ? r.end : new Date(+new Date(start) + sec * 1000).toISOString(), sec, id: r.id || `r${Date.now()}` };
+  if (mode === 'edit' || Math.abs(sec - r.sec) > 1) run.own = 1; // you typed the time, so the watch's clock doesn't replace it
   if (miles > 0) run.mi = +miles.toFixed(3); else delete run.mi;
   const before = db.runs.filter(x => x.id !== run.id), best = Math.max(0, ...before.map(x => x.sec)), far = Math.max(0, ...before.map(x => x.mi || 0));
   db.runs = [run, ...before].sort((a, b) => (a.start < b.start ? 1 : -1));
@@ -1437,11 +1441,12 @@ function runKpis(r) {
     <div><b class="num">${paceOf(r.sec, r.mi) || '–'}</b><small>a mile</small></div></div>`;
 }
 const runLog = r => `<section class="card day-w run"><div class="dw-head"><div><h3>${RUN_KIND[r.k]?.n || 'Run'}</h3><p class="muted">${[time(r.start), r.feel ? `felt ${FEELW.find(f => f[0] === r.feel)[1].toLowerCase()}` : '', RUN_SRC[r.src]].filter(Boolean).join(' · ')}</p></div>
-    <button class="icon-btn small" data-act="run-info" data-id="${esc(r.id)}" aria-label="Open this run">${icon('chev')}</button></div>${runKpis(r)}</section>`;
+    <button class="icon-btn small" data-act="run-info" data-id="${esc(r.id)}" aria-label="Open this run">${icon('chev')}</button></div>${runKpis(r)}${beatLine(r)}</section>`;
 function runInfo(id) {
   const r = db.runs.find(r => r.id === id);
   if (!r) return;
-  open(`<p class="eyebrow">${day(r.start, true)}, ${time(r.start)}</p><h2>${RUN_KIND[r.k]?.n || 'Run'}</h2>${runKpis(r)}
+  open(`<p class="eyebrow">${day(r.start, true)}, ${time(r.start)}</p><h2>${RUN_KIND[r.k]?.n || 'Run'}</h2>${runKpis(r)}${beatLine(r)}
+    ${fitBtn('Run', r, r.sec)}
     ${r.hurt ? `<p class="ci-note">${icon('heart')}<span>You said something hurt on this one.</span></p>` : ''}
     <div class="sheet-foot two"><button class="btn secondary big danger" data-act="run-del" data-id="${esc(id)}">Delete</button><button class="btn primary big" data-act="run-edit" data-id="${esc(id)}">Edit</button></div>`);
 }
@@ -1505,6 +1510,8 @@ const runActs = {
   async 'run-del'(b) {
     const id = b.dataset.id;
     if (!await ask('Delete this run?', "This can't be undone.", 'Delete run')) return;
+    const wid = db.runs.find(r => r.id === id)?.wid;
+    if (wid) (db.gone ||= {})['n:w' + wid] = Date.now(); // or the watch's copy would bring it back
     db.runs = db.runs.filter(r => r.id !== id); save(); render(); toast('Run deleted');
   },
   'run-feel'(b) {
@@ -1519,6 +1526,116 @@ document.addEventListener('input', e => {
   const f = e.target.form;
   if (f?.id === 'runf' && (e.target.name === 't' || e.target.name === 'mi')) document.getElementById('runpace').textContent = runPaceTxt(secOf(f.elements.t.value), parseFloat(f.elements.mi.value.replace(',', '.')));
 });
+
+// --- Apple Watch ---
+// A shortcut on the phone sends what the watch recorded to the sync server (server/watch.mjs, WATCH.md); this part fetches it,
+// lets watch.js match it to your runs and lifts, and holds the setup steps. watchS is this device's last answer from the server.
+let watchS = (() => { try { return JSON.parse(localStorage.getItem('rep-watch')) } catch { return null } })() || { key: false, seen: null, items: [] };
+const beatLine = w => { const t = [w.hr ? `${w.hr} bpm average` : '', w.max ? `${w.max} peak` : '', w.kcal ? `${w.kcal} cal` : ''].filter(Boolean); return t.length ? `<p class="beat">${icon(w.hr ? 'heart' : 'flame')}<span>${t.join(' · ')}</span></p>` : '' };
+const soccerDays = () => new Set(watchS.items.filter(i => i.t === 'soccer').map(i => dayKey(i.start)));
+// The run that was planned for the day a watch run started, so it ticks off that one.
+function plannedKind(start) {
+  if (!db.runPlan) return null;
+  const w = runWeek(), n = w.days.findIndex(d => d.key === dayKey(start));
+  return n >= 0 && w.plan[n] && !w.days[n].done ? w.plan[n].k : null;
+}
+async function pullWatch() {
+  if (!acct.token) return;
+  const r = await syncCall('GET', '/watch');
+  if (r.status !== 200 || !Array.isArray(r.body.items)) return; // offline, or a server from before the watch
+  watchS = { key: !!r.body.key, seen: r.body.seen, items: r.body.items };
+  try { localStorage.setItem('rep-watch', JSON.stringify(watchS)) } catch {}
+  drawWatch();
+  // You stopped the run on your watch while Rep's own clock was still going.
+  const r0 = db.run, it = r0 && watchS.items.find(i => i.t === 'run' && sameTime(i, { start: r0.start, end: new Date().toISOString() }));
+  if (it && !(sheet.open && runEdit)) {
+    db.runs.unshift({ id: `r${Date.now()}`, start: r0.start, end: it.end, sec: it.sec, k: r0.k, src: 'rep' });
+    db.run = null; keepAwake(false);
+  }
+  const got = takeWatch(db, watchS.items, plannedKind);
+  if (!it && !got.runs && !got.lifts) return;
+  save();
+  if (!sheet.open && (view === 'home' || view === 'history' || view === 'run' && !db.run)) render();
+  if (got.runs) toast(it ? 'Your watch finished this run' : 'Run added from your watch');
+}
+const syncAll = () => syncNow().then(pullWatch, () => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncAll() });
+
+const RUN_LINE = 'type=|start=|end=|time=|miles=|kcal=|hr=|max=';
+const cut = (name, text) => `shortcuts://run-shortcut?name=${encodeURIComponent(name)}${text ? `&input=text&text=${encodeURIComponent(text)}` : ''}`;
+const isoLocal = t => { const d = new Date(t), o = -d.getTimezoneOffset(), z = n => String(Math.trunc(Math.abs(n))).padStart(2, '0'); return `${dayKey(d)}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}${o < 0 ? '-' : '+'}${z(o / 60)}:${z(o % 60)}` };
+// For a workout done without the watch: a shortcut of yours writes it into Apple Health, where Fitness reads it.
+const fitOn = () => localStorage.getItem('rep-fit') === '1';
+const fitBtn = (kind, w, sec) => (fitOn() && !w.wid && w.src !== 'watch' && Date.now() - new Date(w.start) < 7 * 864e5
+  ? `<a class="btn quiet fit-btn" href="${esc(cut('Rep Fitness', [kind, isoLocal(w.start), Math.max(1, Math.round(sec / 60)), w.mi ? miTxt(w.mi) : 0].join('|')))}">${icon('heart')}No watch on? Save it to Fitness</a>` : '');
+
+let watchTab = 'in';
+const copyChip = (what, label = 'Copy') => `<button class="chip-btn copy" data-act="copy" data-what="${what}">${label}</button>`;
+const copyText = { line: () => RUN_LINE, url: () => syncUrl() + '/watch', today: () => syncUrl() + '/watch/today', key: () => acct.watchKey || '' };
+const WATCH_TABS = [['in', 'Watch to Rep'], ['start', 'Start on watch'], ['fit', 'No watch on']];
+function watchBody() {
+  if (!acct.token) return `<h2>Apple Watch</h2><p class="muted">Your runs and lifting, with heart rate and distance, straight from your watch. Rep needs your account for it, because your iPhone sends them there.</p>
+    <div class="sheet-foot"><button class="btn primary big" data-act="acct">Sign in</button></div>`;
+  const s = watchS, li = (b, t) => `<li><div><b>${b}</b><p>${t}</p></div></li>`;
+  const key = acct.watchKey ? copyChip('key', 'Copy key') : `<button class="chip-btn copy" data-act="watch-key">${s.key ? 'Make a new key' : 'Make my key'}</button>`;
+  const post = (what, more) => `Paste this address ${copyChip(what, 'Copy address')} Tap the arrow, set Method to POST and Request Body to JSON. Add a Text field called <code>key</code> with ${key}${more}`;
+  return `<h2>Apple Watch</h2>
+    <p class="muted">Rep is a web app, so it can't read Apple Health itself. Shortcuts on your iPhone carry the workouts instead. You set each one up once.</p>
+    <div class="watch-state${s.seen ? ' on' : ''}">${icon(s.seen ? 'check' : 'heart')}<span><b>${s.seen ? `Last heard from your watch ${ago(s.seen)}` : s.key ? 'Waiting for the first workout' : 'Not set up yet'}</b>${s.items.length ? `<small>${plural(s.items.length, 'workout')} in the last 30 days</small>` : ''}</span></div>
+    ${s.key ? `<a class="btn secondary" href="${cut('Rep Watch')}">Get my latest workouts now</a>` : ''}
+    <nav class="seg three" aria-label="Which shortcut">${WATCH_TABS.map(([v, l]) => `<button data-act="watch-tab" data-v="${v}" aria-pressed="${watchTab === v}">${l}</button>`).join('')}</nav>
+    ${watchTab === 'in' ? `<p class="muted ci-sub">Finish a run or lift on your watch, and it lands in Rep with distance, heart rate and calories. A run ticks off the one you had planned.</p>
+      <ol class="watch-steps">
+      ${li('Get the free app Actions', 'By Sindre Sorhus, on the App Store. Apple\'s Shortcuts can\'t read workouts on its own, and this adds that. It needs iOS 26.')}
+      ${li('New shortcut, called Rep Watch', 'Add <b>Find Workout</b> from Actions. Sort by Start Date, latest first, and limit it to 5.')}
+      ${li('Add Repeat with Each, and a Text inside it', `Paste this line ${copyChip('line', 'Copy line')} After each = put that detail of the Repeat Item: workout type, start date, end date, duration, distance, active calories, average and maximum heart rate. Leave out any that aren't offered. Tap both dates and set the format to ISO 8601, with time.`)}
+      ${li('After the repeat, add Combine Text', 'Combine the Repeat Results with new lines.')}
+      ${li('Add Get Contents of URL', post('url', ', and one called <code>workouts</code> with the Combined Text.'))}
+      ${li('Add Show Notification', 'Show the Contents of URL. Run the shortcut once and allow what it asks for.')}
+      ${li('Make it run by itself', 'In Automation, add Apple Watch Workout, Ends, any workout, Run Immediately, and pick Rep Watch.')}</ol>
+      <p class="fine">No heart rate on offer in step 3? Inside the repeat, before the Text, add Find Health Samples for Heart Rate with a start date between the item's two dates, then Calculate Statistics, Average. Put that after hr=.</p>
+      <p class="fine">If your iPhone is locked when a workout ends, Health can be closed to the shortcut. It sends your last five every time, so the next one catches up, or tap the button above.</p>`
+    : watchTab === 'start' ? `<p class="muted ci-sub">One tap on your watch starts Apple's Outdoor Run with today's minutes from your plan. Set up Watch to Rep too, and the finished run comes back by itself.</p>
+      <ol class="watch-steps">
+      ${li('New shortcut, called Rep Run', 'In its details, turn on Show on Apple Watch.')}
+      ${li('Add Get Contents of URL', post('today', '.'))}
+      ${li('Add Get Dictionary Value', 'Get the value for <code>minutes</code> in the Contents of URL.')}
+      ${li('Add Start Workout', 'Choose Outdoor Run, tap the goal, pick time and use the Dictionary Value as minutes.')}
+      ${li('Put it on your watch face', 'Add the Shortcuts complication, or say "Hey Siri, Rep Run".')}</ol>
+      <p class="fine">It starts on the watch, not from this phone: Apple's Start Workout runs on Apple Watch.</p>`
+    : `<p class="muted ci-sub">Left the watch at home? This writes a workout from Rep into Apple Health, so it shows in Fitness. It has the time and distance, but no heart rate.</p>
+      <ol class="watch-steps">
+      ${li('New shortcut, called Rep Fitness', 'Set it to receive Text. Add <b>Split Text</b> and split the Shortcut Input by Custom, <code>|</code>')}
+      ${li('Add Get Item from List four times', 'Items 1, 2, 3 and 4 of the Split Text: kind, start, minutes and miles.')}
+      ${li('Add If: item 1 is Run', 'Inside, add <b>Log Workout</b>: Outdoor Run, date item 2, duration item 3 minutes, distance item 4 miles.')}
+      ${li('Under Otherwise, add Log Workout', 'Traditional Strength Training, date item 2, duration item 3 minutes.')}</ol>
+      <button class="btn ${fitOn() ? 'secondary' : 'primary'}" data-act="fit-toggle">${fitOn() ? 'Hide the Save to Fitness button' : 'I made it, show me the button'}</button>`}
+    ${s.key ? `<div class="hero-two">${acct.watchKey ? '<button class="btn quiet" data-act="watch-key">New key</button>' : '<span></span>'}<button class="btn quiet danger" data-act="watch-off">Turn off</button></div>` : ''}
+    <p class="fine">Workouts go from your iPhone to your own Rep server and nowhere else. The key can add workouts and read today's run. It can't open your account.</p>
+    <div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>`;
+}
+function drawWatch() { const el = document.getElementById('watch'); if (el) { const y = sheet.scrollTop; el.innerHTML = watchBody(); sheet.scrollTop = y } }
+const watchActs = {
+  watch() { open(`<div id="watch">${watchBody()}</div>`); pullWatch() },
+  'watch-tab'(b) { watchTab = b.dataset.v; drawWatch() },
+  async 'watch-key'(b) {
+    if (acct.watchKey || watchS.key) { if (!await ask('Make a new key?', 'The old one stops working, so put the new one in each shortcut.', 'Make a new key', false)) return }
+    b.disabled = true;
+    const r = await syncCall('POST', '/watch/key');
+    if (r.status !== 201) { b.disabled = false; return toast(r.status === 404 ? "Your Rep server doesn't do this yet" : r.body.message || 'That did not work. Try again') }
+    acct.watchKey = r.body.key; saveAcct(); watchS.key = true;
+    if (!document.getElementById('watch')) act.watch(); else drawWatch();
+    toast('Key ready to copy');
+  },
+  async 'watch-off'() {
+    if (!await ask('Turn off the watch key?', 'Your shortcuts stop reaching Rep. What already arrived stays.', 'Turn off')) return;
+    const r = await syncCall('DELETE', '/watch/key');
+    if (r.status !== 200) return toast(r.body.message || 'That did not work. Try again');
+    delete acct.watchKey; saveAcct(); watchS.key = false; toast('Watch key is off');
+  },
+  copy(b) { navigator.clipboard?.writeText(copyText[b.dataset.what]()).then(() => toast('Copied'), () => toast("Couldn't copy")) },
+  'fit-toggle'() { localStorage.setItem('rep-fit', fitOn() ? '0' : '1'); drawWatch() },
+};
 
 // --- why is it stuck ---
 // stuck.js finds the lift, weighs the clues and writes the fix; this part draws the case and runs the fix inside your workouts.
@@ -2016,6 +2133,7 @@ function settings() {
         <div class="mini-step"><button data-act="rest-def" data-d="-15" aria-label="Shorter rest">${icon('minus')}</button><b class="num" id="restdef">${mmss(rest)}</b><button data-act="rest-def" data-d="15" aria-label="Longer rest">${icon('plus')}</button></div></div>
       <button class="set-row" data-act="gear"><span class="tile">${icon('stack')}</span><span><b>Equipment</b><small>${esc(gearSummary())}</small></span>${icon('chev', 'ic chev')}</button>
       <button class="set-row" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.routines.length ? 'Get a new recommended plan' : 'Plan my week'}</b><small>From your days, goals and equipment</small></span>${icon('chev', 'ic chev')}</button>
+      <button class="set-row" data-act="watch"><span class="tile">${icon('heart')}</span><span><b>Apple Watch</b><small>${!acct.token ? 'Sign in to connect it' : watchS.seen ? `Last heard from ${ago(watchS.seen)}` : 'Bring in runs, heart rate and distance'}</small></span>${icon('chev', 'ic chev')}</button>
       <button class="set-row" data-act="run-plan"><span class="tile">${icon('shoe')}</span><span><b>Runs</b><small>${db.runPlan ? `${db.runPlan.days.length === 7 ? 'Every day' : daysText(db.runPlan.days)} · easy run ${runWeek().lv.min} min` : 'Add them around your lifting days'}</small></span>${icon('chev', 'ic chev')}</button>
       <button class="set-row" data-act="new-routine"><span class="tile">${icon('plus')}</span><span><b>New routine</b><small>Build one exercise by exercise</small></span>${icon('chev', 'ic chev')}</button>
     </section>
@@ -2053,6 +2171,7 @@ function summary(w, prs, done) {
     <div id="nexttime">${nextTime(w)}</div>`}
     ${prs.length ? `<h3 class="sheet-h">${icon('trophy')}New bests</h3><ul class="pr-list">${prs.map(p => `<li><b>${esc(p.n)}</b><span class="num">${p.w} lbs</span></li>`).join('')}</ul>` : ''}
     <ul class="win-list">${w.ex.map(x => `<li><span>${esc(x.n)}</span><small>${plural(x.sets.length, 'set')}</small></li>`).join('')}</ul>
+    ${isStretchDay(w) ? '' : fitBtn('Lift', w, (new Date(w.end) - new Date(w.start)) / 1000)}
     <div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>
   </div>`);
 }
@@ -2102,6 +2221,7 @@ const act = {
   back() { const to = pickFor; pickFor = null; picked = []; go(to) },
   home() { go('home') },
   ...runActs,
+  ...watchActs,
   settings() { settings() },
   acct() { acctSheet() },
   async 'sync-now'(b) { b.disabled = true; const msg = await syncNow(); b.disabled = false; toast(msg || 'Everything is synced') },
@@ -2501,7 +2621,7 @@ document.addEventListener('submit', e => {
     btns.forEach(b => { b.disabled = true });
     msg.hidden = true;
     signIn(e.submitter?.value === 'signup' ? 'signup' : 'login', d.get('u').trim(), d.get('p')).then(err => {
-      if (acct.token) { sheet.close(); return toast(err || `Signed in as ${acct.username}`) }
+      if (acct.token) { pullWatch(); sheet.close(); return toast(err || `Signed in as ${acct.username}`) }
       btns.forEach(b => { b.disabled = false });
       msg.textContent = err; msg.hidden = false;
     });
