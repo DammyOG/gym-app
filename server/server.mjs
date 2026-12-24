@@ -11,6 +11,7 @@
 //   CLAUDE_BIN       claude   the Claude Code command, for accounts with Claude switched on
 //   AI_MODEL         haiku    the model that reads what people type
 //   AI_PHOTO_MODEL   sonnet   the model that looks at photos of a gym
+//   AI_WRITE_MODEL   sonnet   the model that writes up a stuck lift
 //   AI_DAILY         60   questions one account may ask Claude in a day
 //
 // Claude is off for every account until you switch it on: node server/admin.mjs ai <username> on
@@ -25,7 +26,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { GYM_PROMPT, GYM_SYSTEM, SAY_SYSTEM, claudeRunner, cleanGymAnswer, cleanPhoto, cleanSayAnswer, cleanSayAsk, readObject, sayPrompt } from './ai.mjs';
+import { GYM_PROMPT, GYM_SYSTEM, SAY_SYSTEM, STUCK_SYSTEM, claudeRunner, cleanGymAnswer, cleanPhoto, cleanSayAnswer, cleanSayAsk, cleanStuckAnswer, cleanStuckAsk, readObject, sayPrompt, stuckPrompt } from './ai.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_DATA = 2 * 1024 * 1024;         // one person's saved data
@@ -79,7 +80,7 @@ export function limiter(max, windowMs, now = Date.now) {
 }
 
 // ask(model, system, prompt) runs Claude; tests pass their own.
-export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, ask = claudeRunner({ dir }), aiModel = 'haiku', aiPhotoModel = 'sonnet', aiDaily = 60 }) {
+export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, ask = claudeRunner({ dir }), aiModel = 'haiku', aiPhotoModel = 'sonnet', aiWriteModel = 'sonnet', aiDaily = 60 }) {
   const db = openDb(dir);
   const q = {
     user: db.prepare('SELECT * FROM users WHERE username = ?'),
@@ -165,6 +166,14 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
       if (bad) return bad;
       const o = readObject(text);
       return o ? { status: 200, body: { gym: cleanGymAnswer(o) } } : fail(502, 'ai_failed', 'Claude did not answer.');
+    },
+
+    // The clues about a stuck lift, weighed and written up. The app found them and writes the plan.
+    'POST /ai/stuck': async (req, body) => {
+      const asked = cleanStuckAsk(body), { bad, text } = await askClaude(req, 'stuck', aiWriteModel, STUCK_SYSTEM, asked && stuckPrompt(asked));
+      if (bad) return bad;
+      const o = readObject(text);
+      return o ? { status: 200, body: { case: cleanStuckAnswer(o, asked) } } : fail(502, 'ai_failed', 'Claude did not answer.');
     },
 
     'POST /signup': async (req, body, ip) => {
@@ -286,7 +295,7 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
     requestLimit.hit(ip);
     const route = routes[`${req.method} ${path}`];
     if (!route) return send(404, { error: 'not_found' });
-    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : path === '/ai/gym' && whoami(req) ? 1_500_000 : 4096; // photos only from signed-in people
+    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : path === '/ai/gym' && whoami(req) ? 1_500_000 : path === '/ai/stuck' ? 12_000 : 4096; // photos only from signed-in people
     if (length > max) return send(413, { error: 'too_big', message: 'That is more data than one account can hold.' });
     // JSON only: a plain web form on another site cannot send that without asking first.
     if (length && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(415, { error: 'not_json' });
@@ -311,7 +320,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     origins: (process.env.ALLOWED_ORIGINS || 'https://dammyog.github.io,https://rep.dammyog.net').split(',').map((s) => s.trim()).filter(Boolean),
     maxUsers: Number(process.env.MAX_USERS || 50),
     ask: claudeRunner({ bin: process.env.CLAUDE_BIN || 'claude', dir: process.env.REP_DATA_DIR || resolve(HERE, 'data') }),
-    aiModel: process.env.AI_MODEL || 'haiku', aiPhotoModel: process.env.AI_PHOTO_MODEL || 'sonnet', aiDaily: Number(process.env.AI_DAILY || 60),
+    aiModel: process.env.AI_MODEL || 'haiku', aiPhotoModel: process.env.AI_PHOTO_MODEL || 'sonnet', aiWriteModel: process.env.AI_WRITE_MODEL || 'sonnet', aiDaily: Number(process.env.AI_DAILY || 60),
   });
   const server = createServer(app.handle);
   server.requestTimeout = 30000; server.headersTimeout = 15000;

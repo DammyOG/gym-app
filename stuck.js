@@ -29,26 +29,26 @@ function liftLog(workouts, id) {
 const beats = (s, rec) => !rec || s.w > rec.w || (s.w === rec.w && (s.sum > rec.sum || s.best > rec.best)) || s.e1 > rec.e1 * 1.005;
 
 /**
- * Has this lift stopped moving? log: liftLog(). from: only count tries after this time (a fix that just ended).
+ * Has this lift stopped moving? log: liftLog(). Sessions inside a fix don't count as tries, but they can set a new best.
  * Returns null, or { rec, since, tries, days, last } where rec is the session that set the best, and tries came after it.
  */
-function stall(log, now = Date.now(), from = 0) {
+function stall(log, now = Date.now()) {
   const real = log.filter(s => !s.soft && s.w > 0);
   if (real.length < 5) return null;
   let rec = null;
   for (const s of real) if (beats(s, rec)) rec = s;
-  const tries = real.filter(s => s.t > rec.t && s.t > from && s.fx == null), last = real.at(-1);
+  const tries = real.filter(s => s.t > rec.t && s.fx == null), last = real.at(-1);
   if (tries.length < 4 || last.t - rec.t < 14 * D1 || now - last.t > 21 * D1) return null;
   return { rec, tries, days: Math.round((last.t - rec.t) / D1), last };
 }
 // Every stuck lift, the ones you do most first. find(id) returns the library entry.
-function stuckLifts(workouts, find, now = Date.now(), from = {}) {
+function stuckLifts(workouts, find, now = Date.now()) {
   const ids = new Set(workouts.slice(0, 40).filter(w => now - new Date(w.start) < 21 * D1).flatMap(w => w.ex.filter(x => !/sec|min/.test(x.t?.r || '')).map(x => x.id)));
   const out = [];
   for (const id of ids) {
     const e = find(id), k = kindOf(e);
     if (!e || k === 'bw') continue;
-    const log = liftLog(workouts, id), s = stall(log, now, from[id]);
+    const log = liftLog(workouts, id), s = stall(log, now);
     if (s) out.push({ id, n: e.n, log, ...s });
   }
   // Big lifts first: they drive the rest, and they have the most to say.
@@ -119,13 +119,13 @@ function solve(s, workouts, find, told = {}, { sore = {}, past = [], now = Date.
     const lost = Object.keys(x.by).sort((i, j) => (x.by[j] / w0 - (y.by[j] || 0) / w1) - (x.by[i] / w0 - (y.by[i] || 0) / w1))[0];
     if (q <= p * 0.6 && (!worst || q / p < worst.q / worst.p)) worst = { m, p, q, lost };
   }
-  if (worst) hit('helper', `Less ${part(worst.m)} work`, `${Cap(part(worst.m))} went from about ${Math.round(worst.p)} sets a week to ${Math.round(worst.q)}, not counting this lift.`, { a: Math.round(worst.p), b: Math.round(worst.q), u: `${part(worst.m)} sets a week`, bring: worst.lost, m: worst.m });
+  if (worst) hit('helper', `Less ${part(worst.m)} work`, `${Cap(part(worst.m))} went from about ${Math.round(worst.p)} sets a week to ${Math.round(worst.q) || 'none'}, not counting this lift.`, { a: Math.round(worst.p), b: Math.round(worst.q), u: `${part(worst.m)} sets a week`, bring: worst.lost, m: worst.m });
   else if (helped) ok('helper', 'Helper muscles', 'The muscles that help this lift got as much work as before.');
 
   // Later in the workout, so you get to it tired.
   if (before.length >= 2) {
     const p = mean(before.map(x => x.before)), q = mean(tries.map(x => x.before));
-    if (q >= p + 4) hit('order', 'It moved later', `You used to do it after ${Math.round(p)} sets. Now ${Math.round(q)} come first, so you start it tired.`, { a: Math.round(p), b: Math.round(q), u: 'sets before it' });
+    if (q >= p + 4) hit('order', 'It moved later', `You used to do it ${Math.round(p) ? `after ${Math.round(p)} sets` : 'first'}. Now ${Math.round(q)} come first, so you start it tired.`, { a: Math.round(p), b: Math.round(q), u: 'sets before it' });
     else ok('order', 'Its place', 'It comes at the same point in your workout as before.');
   }
 
@@ -166,7 +166,7 @@ const goalOf = (s, lead) => ({ w: s.rec.w, r: s.rec.best + (lead === 'food' ? 0 
  */
 function fixFor(s, hits, e, lead = hits[0]?.k) {
   if (hits.some(h => h.k === 'sore')) return null;
-  const k = kindOf(e), kk = k && k !== 'bw' ? k : 'machine', top = s.rec.w, [lo, hi] = repRange(s.last.r) || [8, 12], sets = Math.min(5, Math.max(2, s.last.want || 3));
+  const k = kindOf(e), kk = k && k !== 'bw' && !(k === 'bar' && s.rec.w < 45) && !(k === 'ez' && s.rec.w < 20) ? k : 'machine', top = s.rec.w, [lo, hi] = repRange(s.last.r) || [8, 12], sets = Math.min(5, Math.max(2, s.last.want || 3));
   const step = stepOf(kk, isLower(e), top), has = x => hits.find(h => h.k === x), rnd = w => Math.min(top, roundW(kk, w)), goal = goalOf(s, lead), base = Math.min(hi, Math.max(lo, 3));
   let steps, how;
   const jump = has('jump');
