@@ -286,6 +286,7 @@ test('watch: numbers and dates however the phone writes them', () => {
   for (const [n, t] of [['Running', 'run'], ['Outdoor Run', 'run'], ['Indoor Run', 'run'], ['Traditional Strength Training', 'lift'], ['Functional Strength Training', 'lift'], ['Soccer', 'soccer'], ['American Football', 'other'], ['Walking', 'other'], ['', 'other']]) assert.equal(typeOf(n), t, n);
   const now = Date.parse('2023-11-15T00:00:00Z'), line = LINE({ type: 'Running', start: AT, end: TO });
   assert.equal(readWorkouts(Array(60).fill(line).join('\n'), now).items.length, 40, 'capped');
+  assert.equal(readWorkouts([line, line], now).items.length, 2, 'a list works too');
   assert.equal(readWorkouts(line.replace(/2023/g, '2031'), now).items.length, 0, 'the future is not a workout');
   for (const junk of [null, 42, {}, 'x', '=|=|', 'start=|end=', '|'.repeat(5000)]) assert.equal(readWorkouts(junk, now).items.length, 0);
 });

@@ -63,11 +63,11 @@ export function miles(txt, sec) {
 const beats = (txt) => { const n = num(txt); return n >= 30 && n <= 240 ? Math.round(n) : null; };
 
 /**
- * What the shortcut sent, as clean workouts. text: one workout per line.
+ * What the shortcut sent, as clean workouts. text: one workout per line, or a list of such lines.
  * Returns { items, bad } where bad is why the first unreadable line failed: 'date', 'empty' or null.
  */
 export function readWorkouts(text, now = Date.now()) {
-  const items = [], lines = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, MAX_LINES);
+  const items = [], lines = (Array.isArray(text) ? text.join('\n') : String(text ?? '')).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, MAX_LINES);
   let bad = lines.length ? null : 'empty';
   for (const line of lines) {
     const f = {};
