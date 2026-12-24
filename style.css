@@ -799,6 +799,30 @@ body:has(#sheet[open]) { overflow: hidden; }
 .run-off { margin-top: 12px; }
 .day-w.run + .day-w { margin-top: 12px; }
 .day-w.run .kpis b { color: var(--text); }
+.beat { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--text-2); font-size: 14px; font-weight: 600; }
+.beat .ic { width: 17px; height: 17px; color: var(--danger); }
+#sheet .beat { margin-top: 14px; font-size: 15px; }
+.fit-btn { text-decoration: none; }
+.fit-btn .ic { color: var(--danger); }
+
+/* Apple Watch setup */
+.watch-state { display: flex; align-items: center; gap: 12px; margin: 16px 0 12px; padding: 14px; border-radius: var(--r); background: var(--s2); }
+.watch-state .ic { width: 24px; height: 24px; color: var(--text-3); }
+.watch-state.on .ic { color: var(--accent-text); }
+.watch-state b { display: block; font-size: 16px; font-weight: 650; }
+.watch-state small { color: var(--text-2); font-size: 13.5px; }
+#watch a.btn { text-decoration: none; }
+#watch .seg.three { grid-template-columns: repeat(3, 1fr); margin: 18px 0 14px; }
+#watch .seg.three button { padding: 6px 2px; font-size: 13.5px; }
+.watch-steps { display: grid; margin: 0 0 14px; padding: 0; list-style: none; counter-reset: w; }
+.watch-steps li { display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); counter-increment: w; }
+.watch-steps li:first-child { border-top: 0; }
+.watch-steps li::before { content: counter(w); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--s2); font-family: var(--round); font-size: 14px; font-weight: 700; }
+.watch-steps b { font-size: 16px; font-weight: 650; }
+.watch-steps p { margin-top: 3px; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
+.watch-steps p b { color: var(--text); font-size: inherit; }
+.watch-steps code { padding: 1px 6px; border-radius: 6px; background: var(--s2); color: var(--text); font: 600 13.5px ui-monospace, Menlo, monospace; }
+.chip-btn.copy { height: 28px; margin: 2px 2px; padding: 0 11px; background: var(--accent-soft); color: var(--accent-text); font-size: 13px; box-shadow: none; vertical-align: middle; }
 .week .dots2 { display: flex; gap: 3px; height: 5px; }
 .week .dot.run { background: var(--run); }
 
