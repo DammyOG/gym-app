@@ -140,6 +140,8 @@ function fitDay(base, c, io, done = {}) {
   const sore = c.sore || [], rows = [], used = new Set();
   base.forEach((x, i) => { if (done[i]) used.add(done[i].id) });
   const bad = id => { const l = loads(io.find(id)); return sore.filter(j => l.has(j)) };
+  // Planned exercises that still work today keep their place, so a swap reaches for them last.
+  const staying = new Set(base.filter((x, i) => !done[i] && !c.drop?.includes(i) && !c.swap?.includes(i) && !bad(x.id).length && !io.why(x.id)).map(x => x.id));
   // Half-done exercises come first in the time you have left.
   let left = c.min || Infinity;
   const cost = (x, s) => minutesOf(x, s);
@@ -159,7 +161,10 @@ function fitDay(base, c, io, done = {}) {
     if (hurts.length || noGear || change || used.has(id)) {
       const e = io.find(x.id), extra = hurts.flatMap(j => (e?.m || []).flatMap(m => GENTLE[j]?.[m] || []));
       const ok = y => y !== x.id && !used.has(y) && io.find(y) && !io.why(y) && !bad(y).length;
-      id = [...io.swaps(x.id, used), ...extra].find(ok);
+      // The same movement first, then the same muscles; within each, ones you know (io.swaps' own order).
+      const own = patternsOf(x.id), far = y => (staying.has(y) ? 2 : 0) + (patternsOf(y).some(p => own.includes(p)) ? 0 : 1);
+      const list = io.swaps(x.id, used).filter(ok), best = Math.min(...list.map(far));
+      id = list.find(y => far(y) === best) || extra.find(ok);
       if (!id && change && !hurts.length && !noGear) id = x.id;
       if (!id) return hurts.length ? out('sore', `Loads your sore ${JOINTS[hurts[0]]}, so it sits out until that's better.`) : out('gear', `${noGear || 'No close swap'}, and nothing close to it works here.`);
       const e2 = io.find(id);
