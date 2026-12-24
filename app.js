@@ -1113,7 +1113,7 @@ function applySay(a, c) {
         ...(row.why ? { why: row.why } : {}), ...(row.ease ? { ease: row.ease } : {}), ...(row.cap ? { cap: row.cap } : {}) });
     } else if (row.cause === 'gear' && !c.place) next.push({ id: b.id, n: b.n, ...(b.t ? { t: b.t } : {}), sets: [], b: row.i }); // no swap: it stays, with its warning
   }
-  a.ex = next; a.say = c; a.loc = loc;
+  a.ex = next; a.say = c; a.loc = loc; a.said = sayLine(fit, c);
   if (own) a.gear = g; else delete a.gear;
   if (fit.cut) a.cut = { ...fit.cut.was, t: fit.cut.t }; else delete a.cut;
   const at = b => { const i = next.findIndex(x => x.b === b); return i < 0 ? null : i };
@@ -1133,6 +1133,7 @@ function wrapSay(a) {
   for (const j of a.say?.sore || []) (db.sore ||= {})[j] = { since: db.sore?.[j]?.since || a.start, last: a.start };
   if (a.cut && !a.ex.some(x => x.id === a.cut.id && x.sets.length)) db.carry = { ...a.cut, at: a.start };
   if (isPlain(a.say)) delete a.say;
+  delete a.said;
 }
 // The exercise time ran out on joins the next workout, unless that one trains the same muscle anyway.
 function carryIn(a) {
@@ -1157,9 +1158,9 @@ function sayBar(a) {
   if (!canSay(a)) return '';
   if (isPlain(a.say)) return `<div class="say-row"><button class="say-bar" data-act="say">${icon('chat')}<span>Sore? Short on time? Tell Rep</span></button>
     <button class="say-bar cam" data-act="snap" aria-label="Snap the gym you are in">${icon('camera')}</button></div>`;
-  const names = a.base.map(x => x.n), fit = trySay(a, a.say);
+  const names = a.base.map(x => x.n);
   return `<button class="say-now" data-act="say"><span class="say-chips">${sayChips(a.say, names).map(([, l]) => `<i>${esc(l)}</i>`).join('')}</span>
-    <small>${esc(sayLine(fit, a.say))}${fit.min ? ` About ${fit.min} min left.` : ''}</small><b>Change</b></button>`;
+    <small>${esc(a.said)}</small><b>Change</b></button>`;
 }
 
 const SAY_EG = ["My shoulder's sore and I only have 25 minutes", 'Hotel gym, dumbbells up to 50', 'Slept four hours, go easy on me', "Someone's camped in the rack"];
@@ -1921,11 +1922,11 @@ const act = {
     toast(y ? `Swapped in ${r.name}` : `Swapped for today`);
   },
   // Say it: tell Rep what's different today (see say.js).
-  say() { saySheet() },
-  'say-start'(b) { act.run(b); if (db.active?.rid === b.dataset.id) saySheet() },
+  say() { if (!EX.length) return toast('Still loading exercises'); saySheet() },
+  'say-start'(b) { act.run(b); if (db.active?.rid === b.dataset.id) act.say() },
   'say-eg'(b) { const q = document.querySelector('#say input'); q.value = b.dataset.t; readSay(b.dataset.t) },
   // Snap the gym: a photo or a few taps say what this place has (see gym.js).
-  snap() { snapSheet() },
+  snap() { if (!EX.length) return toast('Still loading exercises'); snapSheet() },
   'snap-item'(b) { const k = b.dataset.k; snapS.ask = snapS.ask.filter(x => x !== k); if (!snapS.have.delete(k)) snapS.have.add(k); drawSnap() },
   'snap-sure'(b) { const k = b.dataset.k; snapS.ask = snapS.ask.filter(x => x !== k); if (b.dataset.yes) snapS.have.add(k); drawSnap() },
   'snap-max'(b) { snapS.dbMax = Math.min(200, Math.max(5, (snapS.dbMax || 50) + +b.dataset.d)); drawSnap() },
