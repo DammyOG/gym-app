@@ -22,7 +22,7 @@ Answer with one JSON object and nothing else:
 - dbMax: the heaviest dumbbell there, in lbs (change kg to lbs), when they say.
 - tired: true when they slept badly, are worn out, hungover, jet-lagged, getting over an illness, or ask to go easy.
 - rack: true when the barbell, rack or bench press is taken or broken.
-- swap: numbers of the exercises, from the list you get, that they want replaced by something else ("anything but curls", "sick of lunges"). drop: numbers of the ones they want left out.
+- swap: numbers of the exercises, from the list you get, that they want replaced by something else ("anything but curls", "sick of lunges"). "anything but X" always means: swap X. drop: numbers of the ones they want left out.
 - stop: "injury" for sharp, sudden or shooting pain, a pop or snap, numbness, tingling, swelling, dizziness or a joint that won't move. "chest" for chest pain, tightness or pressure, or trouble breathing. Otherwise null. When unsure between sore and injury, choose "injury".
 
 You also get what is already set. Keep all of it, except what the message changes or takes back ("shoulder is fine now", "I'm at my own gym after all", "actually I have 40 minutes"). Leave out what they did not say; never guess. If the message has nothing to do with today's workout, answer with what is already set.

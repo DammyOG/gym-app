@@ -1233,7 +1233,9 @@ async function readSay(text) {
     const got = r.body.say || {}, c = cleanSay(got.place === 'here' ? { ...got, have, gym } : got, names.length);
     if (c.stop) { s.stop = c.stop; s.hit = Object.keys(JOINT_RE).filter(j => JOINT_RE[j].test(t)) }
     delete c.stop;
-    const same = JSON.stringify(c) === JSON.stringify(cleanSay(before, names.length));
+    // An exercise you named is certain on the phone, so Claude finding nothing doesn't take it away.
+    let same = JSON.stringify(c) === JSON.stringify(cleanSay(before, names.length));
+    if (same && !s.stop && (mine.swap.length > c.swap.length || mine.drop.length > c.drop.length)) { Object.assign(c, { swap: mine.swap, drop: mine.drop }); same = false }
     s.c = c; s.msg = same ? 'Claude found nothing in that to change.' : 'Read by Claude.';
   } else s.msg = none ? miss : r.status === 429 ? r.body.message : `Here is what Rep heard.${r.status === 403 || r.status === 401 ? '' : ' Claude did not answer.'}`;
   drawSay();
@@ -1457,11 +1459,11 @@ function storyBody(m) {
 // Each slide: [background, text color, what goes between the title and the line, the title first or after].
 const SLIDE = {
   days: m => ['#d6ff3b', '#0b0c0e', `<div class="st-cal" role="img" aria-label="${m.days.length} training days">${'<b></b>'.repeat((new Date(`${m.ym}-01T12:00`).getDay() + 6) % 7)}${Array.from({ length: ymDays(m.ym) }, (_, i) => `<i class="${m.days.includes(i + 1) ? 'on' : ''}">${i + 1}</i>`).join('')}</div>`],
-  lbs: m => ['#c8431b', '#fff', `<div class="st-things" role="img" aria-label="${m.heavy.n} ${m.heavy.name}">${Array.from({ length: Math.min(36, m.heavy.n) }, (_, i) => `<svg viewBox="0 0 40 22" style="animation-delay:${i * 35}ms" aria-hidden="true">${HEAVY_PIC[m.heavy.k]}</svg>`).join('')}</div>`, `<div class="huge num" data-count="${m.lbs}">${m.lbs.toLocaleString('en-US')}</div>`],
+  lbs: m => ['#c8431b', '#fff', `<div class="st-things" style="--n:${m.heavy.n < 2 ? 1 : m.heavy.n < 7 ? 2 : m.heavy.n < 13 ? 3 : m.heavy.n < 21 ? 4 : 6}" role="img" aria-label="${m.heavy.n} ${m.heavy.name}">${Array.from({ length: Math.min(36, m.heavy.n) }, (_, i) => `<svg viewBox="0 0 40 22" style="animation-delay:${i * 35}ms" aria-hidden="true">${HEAVY_PIC[m.heavy.k]}</svg>`).join('')}</div>`, `<div class="huge num" data-count="${m.lbs}">${m.lbs.toLocaleString('en-US')}</div>`],
   race: m => ['#1c4bd1', '#fff', `<div class="st-race">${m.race.map((r, i) => { const top = Math.max(r.was, r.now); return `<div><span>${esc(r.n.replace(/ - .*$/, ''))}<span class="num">${r.was} → ${r.now}</span></span><i class="old" style="width:${r.was / top * 100}%"></i><i style="width:${r.now / top * 100}%;animation-delay:${i * 150}ms"></i></div>` }).join('')}</div>`],
   body: m => ['#10231c', '#fff', storyBody(m)],
   fix: () => ['#0b0c0e', '#fff', `<div class="st-mark">${icon('search')}</div>`],
-  best: m => ['#6b2fb3', '#fff', '', `<p class="st-when">${day(m.best.start, true)}</p><div class="huge num">${m.best.w} × ${m.best.r}</div><p class="st-lift">${esc(m.best.n.replace(/ - .*$/, ''))}</p>`],
+  best: m => ['#6b2fb3', '#fff', find(m.best.id)?.i?.length ? `<div class="st-pic" aria-hidden="true">${pic(find(m.best.id).i[0], 'alt="" onerror="this.remove()"')}</div>` : '', `<p class="st-when">${day(m.best.start, true)}</p><div class="huge num">${m.best.w} × ${m.best.r}</div><p class="st-lift">${esc(m.best.n.replace(/ - .*$/, ''))}</p>`],
   goal: () => ['#0a6a5c', '#fff', `<div class="st-mark">${icon('trophy')}</div>`],
 };
 function storySheet(ym) {

@@ -124,13 +124,14 @@ function slidesOf(m, { last, fixes = [], so } = {}) {
   out.push({ id: 'days', t: `You showed up ${n} times${so ? ' so far' : ` in ${m.name}`}`, p: m.gap ? `Your longest break was ${s1(m.gap.off, 'day')}. You were back on ${dn(m.gap.back)}.` : `${n > m.before && m.before && !so ? `That's ${n - m.before} more than ${ymName(ymAdd(m.ym, -1))}. ` : ''}${m.steady ? 'Never more than a few days off in a row.' : `From ${dn(m.days[0])} to ${dn(m.days.at(-1))}.`}` });
   if (m.lbs >= 135) out.push({ id: 'lbs', t: 'pounds, one rep at a time', p: `That's about ${m.heavy.n} ${m.heavy.name}. Nobody asked you to move them.` });
   if (m.race.length >= 2) {
-    const up = m.race.filter(r => r.now > r.was || (r.now === r.was && r.nowR > r.wasR)).length, was = ymName(ymAdd(m.ym, -1));
-    out.push({ id: 'race', t: up > m.race.length / 2 ? `${was} you would lose this race` : up ? `You against ${was} you` : `${was} you held the line`, p: up === m.race.length ? `Up on all ${up}.` : up ? `Up on ${up} of ${m.race.length}.` : 'Holding your weights is work too.' });
+    const up = m.race.filter(r => r.now > r.was || (r.now === r.was && r.nowR > r.wasR)).length, down = m.race.filter(r => r.now < r.was).length, was = ymName(ymAdd(m.ym, -1));
+    out.push({ id: 'race', t: up > m.race.length / 2 ? `You outlifted your ${was} self` : up ? `You against your ${was} self` : down > m.race.length / 2 ? `${was} was the heavier month` : `Neck and neck with ${was}`,
+      p: up === m.race.length ? `Up on all ${up}.` : up ? `Up on ${up} of ${m.race.length}.` : down > m.race.length / 2 ? 'Lighter months count too. You still showed up.' : 'Holding your weights is work too.' });
   }
   const hi = m.parts.slice(0, 2);
   out.push({ id: 'body', t: m.missed ? `Your ${m.missed.k} missed the memo` : 'Every part got its turn', p: `${hi[0].k[0].toUpperCase() + hi[0].k.slice(1)} got ${s1(hi[0].sets, 'set')}, ${hi[1].k} ${hi[1].sets}${m.missed ? `, ${m.missed.k} ${m.missed.sets || 'none'}` : ''}.` });
   for (const f of fixes.slice(0, 1)) out.push({ id: 'fix', t: f.ok ? 'Case closed' : 'One cause crossed off', p: f.ok ? `${f.n.replace(/ - .*$/, '')} was stuck at ${f.rec.w} × ${f.rec.r}. You ended the four weeks at ${f.w} × ${f.r}.` : `Four weeks on ${f.n.replace(/ - .*$/, '')} didn't move it, so you know what it isn't.` });
-  if (m.best) out.push({ id: 'best', t: m.best.record ? 'The best you have ever done' : 'Your best set of the month', p: m.best.easy ? 'You rated it "too easy". So what are you waiting for?' : m.best.record ? `${m.best.n.replace(/ - .*$/, '')} has never seen you lift like that.` : `On ${m.best.n.replace(/ - .*$/, '')}.` });
+  if (m.best) out.push({ id: 'best', t: m.best.record ? 'The best you have ever done' : 'Your best set of the month', p: m.best.easy ? 'You rated it "too easy". So what are you waiting for?' : m.best.record ? `${m.best.n.replace(/ - .*$/, '')} has never seen you lift like that.` : `Out of ${m.sets} sets, this is the one to beat.` });
   if (last) out.push({ id: 'goal', t: last.done ? 'You said it, you did it' : 'The one that got away', p: last.done ? `The goal was: ${last.g.t}. Done.` : `The goal was: ${last.g.t}. You got to ${last.now.toLocaleString('en-US')}${last.g.kind === 'part' ? ' good weeks' : ''}.` });
   return out;
 }
