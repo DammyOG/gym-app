@@ -77,6 +77,10 @@ f = fitDay(push, { sore: [], dbMax: 20, place: 'hotel' }, io('db', ['bench', 'in
 assert.ok(f.rows.some(r => r.cap === 20 && r.t.r === '12–15'));
 f = fitDay(push, { sore: [] }, io());
 assert.ok(f.rows.every((r, i) => r.state === 'same' && r.id === push[i].id && r.t === push[i].t), 'saying nothing changes nothing');
+// Without a barbell, the bench press becomes another press, and exercises that still work keep their place.
+const crossFirst = { ...io('gym', [], 'bar'), swaps: () => ['Cable_Crossover', 'Dumbbell_Flyes', 'Dumbbell_Bench_Press', ...plan.alternatives(push[0].id)] };
+f = fitDay(push.map((x, i) => (i === 5 ? { ...x, id: 'Cable_Crossover', n: 'Cable Crossover' } : x)), { sore: [] }, crossFirst);
+assert.equal(f.rows[0].id, 'Dumbbell_Bench_Press'); assert.equal(f.rows[5].id, 'Cable_Crossover');
 // Logged work stays: two sets of bench done, then the shoulder starts to ache.
 f = fitDay(push, { sore: ['shoulder'] }, io(), { 0: { id: push[0].id, n: push[0].n, sets: 2 } });
 assert.equal(f.rows[0].state, 'ended'); assert.equal(f.rows[0].id, push[0].id);
