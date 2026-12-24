@@ -41,6 +41,7 @@ const db = (() => { try { return JSON.parse(localStorage.getItem('rep')) } catch
 db.routines ||= [];
 db.custom ||= [];
 db.workouts ||= [];
+db.runs ||= [];
 // The plan quiz never opens by itself; Home offers it, and an unfinished one resumes where it was left.
 // A quiz saved before the split question existed: that question comes after equipment, so later steps move one on.
 const fixQuiz = () => {
@@ -49,7 +50,8 @@ const fixQuiz = () => {
   return db.quiz || null;
 };
 quiz = fixQuiz();
-let view = db.active ? 'workout' : 'home';
+const startView = () => (db.active ? 'workout' : db.run ? 'run' : 'home');
+let view = startView();
 let ids = idsOf(db); // what was here at the last save, so a deletion can be passed on to other devices
 
 // iOS can lose a Home Screen app's last localStorage writes when the app is closed right after,
@@ -84,12 +86,12 @@ function save() {
 function adopt(copy) {
   for (const k of Object.keys(db)) delete db[k];
   Object.assign(db, copy);
-  db.routines ||= []; db.custom ||= []; db.workouts ||= [];
+  db.routines ||= []; db.custom ||= []; db.workouts ||= []; db.runs ||= [];
   quiz = fixQuiz(); ids = idsOf(db);
   const json = JSON.stringify(db);
   idb.put(json).catch(() => {});
   try { localStorage.setItem('rep', json) } catch {}
-  if (!sheet.open && (view === 'home' || view === 'history')) render();
+  if (!sheet.open && (view === 'home' || view === 'history' || view === 'run' && !db.run)) render();
 }
 
 function restore() {
@@ -100,10 +102,10 @@ function restore() {
     if ((copy.saved || 0) <= (db.saved || 0)) return;
     for (const k of Object.keys(db)) delete db[k];
     Object.assign(db, copy);
-    db.routines ||= []; db.custom ||= []; db.workouts ||= [];
+    db.routines ||= []; db.custom ||= []; db.workouts ||= []; db.runs ||= [];
     quiz = fixQuiz(); ids = idsOf(db);
     try { localStorage.setItem('rep', json) } catch {}
-    if (view === 'home') { view = db.active ? 'workout' : 'home'; render() }
+    if (view === 'home') { view = startView(); render() }
   }).catch(() => {}).then(() => syncNow());
 }
 
@@ -203,6 +205,8 @@ const ICONS = {
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
   camera: '<path d="M4.5 8H7l1.8-2.5h6.4L17 8h2.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-8A1.5 1.5 0 0 1 4.5 8z"/><circle cx="12" cy="13.2" r="3.4"/>',
   chat: '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4v-4H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5z"/><path d="M8.5 10.5h7"/>',
+  shoe: '<path d="M3 17V8.6l2.7 1.3a2.6 2.6 0 0 0 3.5-1.2L10 7l4.3 5.2c.5.6 1.2 1 2 1.1l2 .3c1.6.2 2.7 1.5 2.7 3.1V18H4a1 1 0 0 1-1-1z"/><path d="M3 14.8h9.5M11.4 11l1.5-1.2M13.2 13.1l1.5-1.2"/>',
+  heart: '<path d="M12 19.5S4 15 4 9.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.4c0 5.6-8 10.1-8 10.1z"/>',
   cloud: '<path d="M7 18.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 10a4.25 4.25 0 0 1 .5 8.5z"/>',
 };
 const icon = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -238,6 +242,7 @@ const STRETCH_ALL = ['Cat_Stretch', 'Hamstring_Stretch', 'All_Fours_Quad_Stretch
 const isStretchDay = w => w?.kind === 'stretch';
 function stretchPlan() {
   const since = Date.now() - 3 * 864e5, recent = [];
+  if (db.runs.some(r => new Date(r.start) >= since)) recent.push('Calf_Stretch_Hands_Against_Wall', 'Hamstring_Stretch', 'All_Fours_Quad_Stretch');
   for (const w of db.workouts) {
     if (new Date(w.start) < since) break;
     if (isStretchDay(w)) continue;
@@ -253,14 +258,16 @@ function weekStrip() {
   const start = monday(Date.now()), today = dayKey(Date.now());
   const logged = new Set(db.workouts.map(w => dayKey(w.start)));
   let doneN = 0, planN = 0;
+  const wk = db.runPlan || db.runs.length ? runWeek() : null, ran = wk ? wk.days.filter(d => d.done).length : 0, runN = wk ? wk.days.filter((d, i) => d.done || wk.plan[i] && !wk.plan[i].opt).length : 0;
   const cells = DAYS.map((wd, n) => {
     const d = new Date(start); d.setDate(start.getDate() + n);
     const k = dayKey(d), planned = db.routines.some(r => r.days.includes(wd)), did = logged.has(k);
     if (did) doneN++;
     if (planned) planN++;
     const state = did ? 'done' : planned ? (k < today ? 'missed' : 'plan') : 'off';
-    return `<li class="wd ${state}${k === today ? ' today' : ''}" aria-label="${longDay(wd)}${did ? ', worked out' : planned ? ', planned' : ''}">
-      <small>${dayName(wd)[0]}</small><span>${did ? icon('check') : d.getDate()}</span></li>`;
+    const rd = wk && (wk.days[n].done ? 'ran' : wk.plan[n] && !wk.plan[n].opt ? (k < today ? 'skip' : 'plan') : 'none');
+    return `<li class="wd ${state}${k === today ? ' today' : ''}" aria-label="${longDay(wd)}${did ? ', worked out' : planned ? ', planned' : ''}${rd === 'ran' ? ', ran' : rd === 'plan' ? ', run planned' : ''}">
+      <small>${dayName(wd)[0]}</small><span>${did ? icon('check') : d.getDate()}</span>${rd ? `<i class="rd ${rd}"></i>` : ''}</li>`;
   }).join('');
   const goal = planN ? `${doneN} of ${planN} this week` : `${plural(doneN, 'workout')} this week`;
   const pct = planN ? Math.min(1, doneN / planN) : 0;
@@ -268,6 +275,7 @@ function weekStrip() {
     <div class="week-top"><h2>This week</h2><span class="muted">${goal}</span></div>
     ${planN ? `<div class="meter"><i style="width:${pct * 100}%"></i></div>` : ''}
     <ol class="wdays">${cells}</ol>
+    ${wk ? `<button class="run-line" data-act="runs">${icon('shoe')}<span>${db.runPlan ? `${ran} of ${plural(runN, 'run')}` : plural(ran, 'run')}</span><span class="num">${Math.round(wk.sum)}${db.runPlan ? ` of ${Math.round(wk.goal)}` : ''} min</span>${icon('chev', 'ic chev')}</button>` : ''}
   </section>`;
 }
 
@@ -372,7 +380,7 @@ function faces(ex) {
   return `<div class="faces">${pics}${more}</div>`;
 }
 
-function hero() {
+function liftHero() {
   const a = db.active;
   if (a) return `<section class="hero live">
     <p class="eyebrow"><i class="pulse"></i>In progress</p>
@@ -428,10 +436,10 @@ function hero() {
 }
 
 function stats() {
-  if (!db.workouts.length) return '';
+  if (!db.workouts.length && !db.runs.length) return '';
   const wk = monday(Date.now()), inWeek = db.workouts.filter(w => new Date(w.start) >= wk);
   // Streak: weeks in a row with at least one workout, counting this week only once it has one.
-  const weeks = new Set(db.workouts.map(w => +monday(w.start)));
+  const weeks = new Set([...db.workouts, ...db.runs].map(w => +monday(w.start)));
   let streak = 0;
   for (let m = new Date(wk), first = true; ; first = false) {
     if (weeks.has(+m)) streak++;
@@ -440,10 +448,12 @@ function stats() {
     if (streak === 0 && !first) break;
   }
   const vol = inWeek.reduce((n, w) => n + volume(w), 0);
-  return `<section class="stats">
+  const ran = db.runs.filter(r => new Date(r.start) >= wk), mi = milesOf(ran);
+  return `<section class="stats${db.runs.length ? ' four' : ''}">
     <div class="stat">${icon('bolt')}<b class="num">${inWeek.length}</b><small>${inWeek.length === 1 ? 'workout' : 'workouts'} this week</small></div>
     <div class="stat">${icon('flame')}<b class="num">${streak}</b><small>${streak === 1 ? 'week' : 'weeks'} in a row</small></div>
     <div class="stat">${icon('stack')}<b class="num">${fmtNum(vol)}</b><small>lbs this week</small></div>
+    ${db.runs.length ? `<div class="stat run">${icon('shoe')}<b class="num">${mi || ran.length ? (mi ? miTxt(mi) : Math.round(ran.reduce((n, r) => n + r.sec / 60, 0))) : 0}</b><small>${mi || !ran.length ? 'miles' : 'minutes'} run this week</small></div>` : ''}
   </section>`;
 }
 
@@ -494,23 +504,26 @@ function tabbar() {
 // Week strip: swipe sideways between weeks (CSS scroll-snap), tap a day to see its workouts.
 function history() {
   const today = dayKey(Date.now());
-  selDay ||= db.workouts.length ? dayKey(db.workouts[0].start) : today;
-  const done = new Set(db.workouts.map(w => dayKey(w.start)));
-  const last = monday(Date.now()), first = monday(db.workouts.at(-1)?.start ?? Date.now());
+  const all = [...db.workouts, ...db.runs], newest = all.reduce((a, w) => (w.start > a ? w.start : a), ''), oldest = all.reduce((a, w) => (!a || w.start < a ? w.start : a), '');
+  selDay ||= newest ? dayKey(newest) : today;
+  const done = new Set(db.workouts.map(w => dayKey(w.start))), ran = new Set(db.runs.map(r => dayKey(r.start)));
+  const last = monday(Date.now()), first = monday(oldest || Date.now());
   const start = new Date(Math.min(first, new Date(last).setDate(last.getDate() - 7 * 7))); // at least 8 weeks
   const weeks = [];
   for (const w = new Date(start); w <= last; w.setDate(w.getDate() + 7)) weeks.push(new Date(w));
   const month = d => d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const sel = new Date(selDay + 'T12:00');
-  const list = db.workouts.map((w, i) => [w, i]).filter(([w]) => dayKey(w.start) === selDay);
+  const list = db.workouts.map((w, i) => [w, i]).filter(([w]) => dayKey(w.start) === selDay), runs = db.runs.filter(r => dayKey(r.start) === selDay);
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
   const inMonth = db.workouts.filter(w => new Date(w.start) >= m0);
-  const mins = inMonth.reduce((n, w) => n + (new Date(w.end || w.start) - new Date(w.start)) / 60000, 0);
+  const runsMonth = db.runs.filter(r => new Date(r.start) >= m0), miles = milesOf(runsMonth);
+  const mins = inMonth.reduce((n, w) => n + (new Date(w.end || w.start) - new Date(w.start)) / 60000, 0) + runsMonth.reduce((n, r) => n + r.sec / 60, 0);
   return `
-  <header class="top"><div><p class="date">${plural(db.workouts.length, 'workout')} logged</p><h1 class="large">History</h1></div></header>
-  ${db.workouts.length ? `<section class="stats two">
+  <header class="top"><div><p class="date">${plural(db.workouts.length, 'workout')}${db.runs.length ? ` and ${plural(db.runs.length, 'run')}` : ''} logged</p><h1 class="large">History</h1></div></header>
+  ${all.length ? `<section class="stats ${db.runs.length ? 'three' : 'two'}">
     <div class="stat">${icon('bolt')}<b class="num">${inMonth.length}</b><small>workouts this month</small></div>
     <div class="stat">${icon('clock')}<b class="num">${mins >= 60 ? `${(mins / 60).toFixed(1)}` : Math.round(mins)}</b><small>${mins >= 60 ? 'hours' : 'minutes'} this month</small></div>
+    ${db.runs.length ? `<div class="stat run">${icon('shoe')}<b class="num">${miles ? miTxt(miles) : runsMonth.length}</b><small>${miles ? 'miles' : runsMonth.length === 1 ? 'run' : 'runs'} this month</small></div>` : ''}
   </section>` : ''}
   <section class="card cal">
     <div class="week-top"><h2 id="month">${month(sel)}</h2><span class="muted">Swipe for past weeks</span></div>
@@ -520,13 +533,14 @@ function history() {
         const d = new Date(m); d.setDate(m.getDate() + n);
         const k = dayKey(d);
         return `<button data-act="sel" data-k="${k}" aria-pressed="${k === selDay}"${k === today ? ' class="today"' : ''}${k > today ? ' disabled' : ''}
-          aria-label="${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${done.has(k) ? ', workout logged' : ''}">
-          <small>${dayName(d.getDay())[0]}</small><b>${d.getDate()}</b><i${done.has(k) ? ' class="dot"' : ''}></i></button>`;
+          aria-label="${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${done.has(k) ? ', workout logged' : ''}${ran.has(k) ? ', run logged' : ''}">
+          <small>${dayName(d.getDay())[0]}</small><b>${d.getDate()}</b><span class="dots2">${done.has(k) || !ran.has(k) ? `<i${done.has(k) ? ' class="dot"' : ''}></i>` : ''}${ran.has(k) ? '<i class="dot run"></i>' : ''}</span></button>`;
       }).join('')}</div>`;
     }).join('')}</div>
   </section>
   <div class="sec-head"><h2>${selDay === today ? 'Today' : day(sel, true)}</h2></div>
-  ${list.length ? list.map(([w, i]) => `<section class="card day-w">
+  ${runs.map(runLog).join('')}
+  ${list.length || runs.length ? list.map(([w, i]) => `<section class="card day-w">
     <div class="dw-head"><div><h3>${esc(w.name || 'Workout')}</h3><p class="muted">${time(w.start)}${w.feel ? ` · felt ${FEELW.find(f => f[0] === w.feel)[1].toLowerCase()}` : ''}</p></div>
       <button class="icon-btn small" data-act="del-past" data-i="${i}" aria-label="Delete this workout">${icon('trash')}</button></div>
     <div class="kpis small">
@@ -535,7 +549,7 @@ function history() {
       <div><b class="num">${fmtNum(volume(w))}</b><small>lbs moved</small></div>
     </div>
     ${pexList(w)}
-  </section>`).join('') : `<div class="empty-card center">${icon('history', 'ic big')}<p>${db.workouts.length ? 'No workout logged this day.' : 'Finish a workout and it shows up here, with every set.'}</p></div>`}
+  </section>`).join('') : `<div class="empty-card center">${icon('history', 'ic big')}<p>${all.length ? 'Nothing logged this day.' : 'Finish a workout or a run and it shows up here.'}</p>${db.runPlan || all.length ? `<button class="btn quiet" data-act="run-log">Log a run</button>` : ''}</div>`}
   ${tabbar()}`;
 }
 
@@ -1235,6 +1249,277 @@ async function readSay(text) {
   drawSay();
 }
 
+// --- runs ---
+// run.js decides how long each run is and where it goes; this part reads your week, draws it and keeps the clock.
+// db.runs = finished runs, newest first: { id, start, end, sec, mi, k, feel, hurt, src }. db.runPlan = your days and minutes.
+// db.run = the run under way: { start, k, min, steps, paused (ms so far), at (when it was paused) }, null once it is saved.
+const milesOf = l => l.reduce((n, r) => n + (r.mi || 0), 0);
+const miTxt = mi => String(+mi.toFixed(mi >= 100 ? 0 : mi >= 10 ? 1 : 2));
+const runMin = r => Math.max(1, Math.round(r.sec / 60));
+const HARD_LEGS = new Set(['quadriceps', 'hamstrings', 'glutes']);
+// Five or more hard sets for the thighs and hips make it a leg day. n(x) = sets of an exercise.
+const isLegs = (ex, n) => (ex || []).reduce((sum, x) => sum + (HARD_LEGS.has(find(x.id)?.m?.[0]) && unit({ sets: [], ...x }) === 'reps' ? n(x) : 0), 0) >= 5;
+const legRoutine = r => isLegs(r.ex, x => x.t?.s || 3), legWorkout = w => isLegs(w.ex, x => x.sets.length);
+const runBusy = () => { if (!db.run) return false; if (sheet.open) sheet.close(); go('run'); toast('Finish this run first'); return true };
+
+// This week, Monday first: which days are leg days (done, or coming up in your split), what you ran, and what is planned.
+function runWeek() {
+  const now = Date.now(), start = monday(now), today = dayKey(now), { cycle, i } = queuePos(db.routines, db.workouts), { todo } = agenda();
+  const rp = db.runPlan, byDay = {}, legDays = new Set(db.workouts.filter(w => new Date(w.start) > now - 9 * 864e5 && legWorkout(w)).map(w => dayKey(w.start)));
+  for (const r of db.runs) if (new Date(r.start) >= start) (byDay[dayKey(r.start)] ||= []).push(r);
+  let q = i;
+  const days = DAYS.map((wd, n) => {
+    const d = new Date(start); d.setDate(start.getDate() + n);
+    const k = dayKey(d), slots = k < today ? 0 : k === today ? todo.length : cycle.filter(s => s.wd === wd).length, coming = Array.from({ length: slots }, () => cycle[q++ % cycle.length].r);
+    const ran = byDay[k] || [];
+    return { key: k, wd, run: !!rp?.days.includes(wd) && k >= dayKey(rp.at), sport: !!rp?.sport?.includes(wd), legs: legDays.has(k) || coming.some(legRoutine), past: k < today, today: k === today,
+      ran, done: ran.reduce((s, r) => s + r.sec / 60, 0) };
+  });
+  const lv = rp ? runLevel(rp, db.runs, now) : { min: 0, light: false, week: 1 }, sun = new Date(start); sun.setDate(sun.getDate() - 1);
+  const plan = rp ? planRuns(rp, days, lv, { longest: longestLately(rp, db.runs, now), lastLegs: legDays.has(dayKey(sun)), lastSport: !!rp.sport?.includes(0),
+    hadLong: days.some(d => d.ran.some(r => r.k === 'long' || r.sec / 60 >= lv.min * 1.3)) }) : days.map(() => null);
+  return { days, plan, lv, sum: days.reduce((s, d) => s + d.done, 0), goal: days.reduce((s, d, n) => s + (d.done || d.past ? Math.max(d.done, plan[n] && !plan[n].opt ? plan[n].min : 0) : plan[n] && !plan[n].opt ? plan[n].min : 0), 0) };
+}
+const todayRun = () => { const w = runWeek(), n = w.days.findIndex(d => d.today); return { ...w.days[n], r: w.plan[n], lv: w.lv } };
+// Something hurt on a run in the last two days, and you haven't said it is fine since.
+const runHurt = () => { const r = db.runs[0]; return r?.hurt && Date.now() - new Date(r.end || r.start) < 2.5 * 864e5 && !(db.runOk > r.start) ? r : null };
+const stepsBar = steps => `<div class="run-bar" aria-hidden="true">${steps.map(s => `<i class="${s.t}" style="flex:${Math.round(s.s)}"></i>`).join('')}</div>`;
+const stepsKey = steps => ['walk', 'slow', 'run', 'fast'].filter(t => steps.some(s => s.t === t)).map(t => `<span class="${t}">${{ walk: 'Walk', slow: 'Start slow', run: 'Easy', fast: 'Quick' }[t]}</span>`).join('');
+
+function hero() {
+  if (db.run) return `<section class="hero live run">
+    <p class="eyebrow"><i class="pulse"></i>${db.run.at ? 'Paused' : 'Running'}</p>
+    <h2>${RUN_KIND[db.run.k].n}</h2>
+    <p class="meta"><span class="num" data-runclock>${runClock(runSec())}</span>${db.run.min ? ` of ${db.run.min} min` : ''}</p>
+    <button class="btn primary big" data-act="run-open">${icon('shoe')}Back to your run</button>
+  </section>`;
+  const lift = liftHero();
+  if (db.active) return lift;
+  if (!db.runPlan) return lift + (db.routines.length || db.workouts.length || db.runs.length ? `<button class="row-card run-add" data-act="run-plan"><span class="tile run">${icon('shoe')}</span>
+    <span><b>Add runs to your week</b><small>Fitted around your lifting days</small></span>${icon('chev', 'ic chev')}</button>` : '');
+  const t = todayRun(), { todo, done, next } = agenda();
+  if (t.done) return lift + `<button class="row-card run-add done" data-act="run-info" data-id="${esc(t.ran[0].id)}"><span class="tile run on">${icon('check')}</span>
+    <span><b>Ran ${t.ran.some(r => r.mi) ? `${miTxt(milesOf(t.ran))} mi` : `${Math.round(t.done)} min`} today</b><small>${[t.ran.some(r => r.mi) ? `${Math.round(t.done)} min` : '', t.ran.length === 1 && paceOf(t.ran[0].sec, t.ran[0].mi) ? `${paceOf(t.ran[0].sec, t.ran[0].mi)} a mile` : ''].filter(Boolean).join(' · ') || RUN_KIND[t.ran[0].k]?.n || 'Run'}</small></span>${icon('chev', 'ic chev')}</button>`;
+  const hurt = runHurt();
+  if (hurt) return lift + `<div class="note-card run-hurt">${icon('heart')}<p><b>No run today</b><br>Something hurt on your last run. Give it a couple of days, and see a doctor or physical therapist if walking hurts or it's still there in a week.</p><button class="chip-btn" data-act="run-fine">It feels fine</button></div>`;
+  if (!t.r) return lift;
+  const steps = runSteps(t.r.k, t.r.min, db.runPlan.lv, t.lv.week);
+  // A lifting day keeps its workout on top; otherwise the run is the day's main thing.
+  if (todo.length || done.length || !db.routines.length && !db.workouts.length) return lift + `<button class="row-card run-add" data-act="run-today"><span class="tile run">${icon('shoe')}</span>
+    <span><b>${t.r.opt ? 'Optional: ' : ''}${RUN_KIND[t.r.k].n}, ${t.r.min} min</b><small>${esc(t.r.tag)}</small></span>${icon('chev', 'ic chev')}</button>`;
+  return `<section class="hero run">
+    <p class="eyebrow">${icon('shoe')}Today's run</p>
+    <h2>${RUN_KIND[t.r.k].n}</h2>
+    <p class="meta"><b class="num">${t.r.min} min</b> · ${RUN_KIND[t.r.k].cue}</p>
+    ${stepsBar(steps)}<p class="run-key">${stepsKey(steps)}</p>
+    <button class="btn primary big" data-act="run-go" data-k="${t.r.k}" data-min="${t.r.min}">${icon('play')}Start run</button>
+    <div class="hero-two"><button class="btn quiet" data-act="runs">See the week</button><button class="btn quiet" data-act="run-log">Log one instead</button></div>
+  </section>
+  ${stretchedToday() || !next ? '' : `<button class="row-card run-add" data-act="stretch"><span class="tile">${icon('moon')}</span><span><b>No lifting today</b><small>Stretch for ${stretchPlan().length * 1.5 | 0} min after your run</small></span>${icon('chev', 'ic chev')}</button>`}
+  ${next ? `<button class="row-card run-add" data-act="routine" data-id="${next.r.id}"><span class="tile">${icon('library')}</span><span><b>${esc(next.r.name)} ${whenText(next.k)}</b><small>Up next · ${plural(next.r.ex.length, 'exercise')}</small></span>${icon('chev', 'ic chev')}</button>` : ''}`;
+}
+
+// The whole week in one sheet: a bar for every day, then what each run is and why.
+function runsSheet() {
+  const w = runWeek(), top = Math.max(1, ...w.days.map((d, i) => Math.max(d.done, w.plan[i]?.min || 0)));
+  const { min, light, week } = w.lv, to = db.runPlan?.to;
+  open(`<p class="eyebrow">This week</p><h2>${Math.round(w.sum)}${db.runPlan ? ` of ${Math.round(w.goal)}` : ''} minutes run</h2>
+    ${db.runPlan ? `<p class="muted">${light ? `A lighter week. Easy runs are ${min} min.` : `Week ${week}. Easy runs are ${min} min${min < to ? `, building to ${to}` : ''}.`}${milesOf(w.days.flatMap(d => d.ran)) ? ` ${miTxt(milesOf(w.days.flatMap(d => d.ran)))} miles so far.` : ''}</p>` : ''}
+    <div class="run-week" aria-hidden="true">${w.days.map((d, i) => { const p = w.plan[i]; return `<div class="${d.today ? 'today' : ''}"><b class="num">${d.done ? Math.round(d.done) : p && !d.past ? p.min : ''}</b>
+      <span>${p ? `<i class="p${p.opt ? ' opt' : ''}${d.past ? ' past' : ''}" style="height:${p.min / top * 100}%"></i>` : ''}${d.done ? `<i class="d" style="height:${d.done / top * 100}%"></i>` : ''}</span><small>${dayName(d.wd)[0]}</small></div>` }).join('')}</div>
+    <ul class="run-days">${w.days.map((d, i) => { const p = w.plan[i], r = d.ran[0];
+      return p || d.done ? `<li class="${d.done ? 'done' : d.past ? 'past' : ''}${d.today ? ' today' : ''}"><small>${d.today ? 'Today' : dayName(d.wd)}</small><div><b>${d.done ? `${Math.round(d.done)} min${milesOf(d.ran) ? `, ${miTxt(milesOf(d.ran))} mi` : ''}` : `${RUN_KIND[p.k].n}, ${p.min} min`}</b>
+        <p>${d.done ? (RUN_KIND[r.k]?.n || 'Run') : d.past ? 'Missed. It doesn\'t pile up on the next one.' : esc(p.why)}</p></div>${d.done ? icon('check') : ''}</li>` : '' }).join('')}</ul>
+    <div class="sheet-foot two"><button class="btn secondary big" data-act="run-log">Log a run</button><button class="btn primary big" data-act="run-plan">${db.runPlan ? 'Change plan' : 'Make a plan'}</button></div>`);
+}
+
+// Setting up: days, how much you run now, and which days already have soccer.
+let runDraft = null;
+const LV_OPTS = [['new', 'Not lately', 'Walk breaks at first'], ['some', 'Now and then', 'A run most weeks'], ['reg', 'Often', '3 or more a week']];
+function runPlanSheet() {
+  const p = db.runPlan;
+  runDraft = p ? { ...p, days: [...p.days], sport: [...(p.sport || [])], min: runWeek().lv.min } : { days: [...DAYS], sport: [], lv: null, min: 0, to: 0 };
+  open(`<div id="runplan">${runPlanBody()}</div>`);
+}
+function runPlanBody() {
+  const d = runDraft, pick = (act, list) => `<div class="days run-pick">${DAYS.map(x => `<button data-act="${act}" data-d="${x}" aria-pressed="${list.includes(x)}" aria-label="${longDay(x)}">${dayName(x)[0]}</button>`).join('')}</div>`;
+  const step = (k, label, sub, v) => `<div class="set-row"><span></span><span><b>${label}</b><small>${sub}</small></span><div class="mini-step"><button data-act="run-min" data-k="${k}" data-d="-5" aria-label="Less">${icon('minus')}</button><b class="num">${v} min</b><button data-act="run-min" data-k="${k}" data-d="5" aria-label="More">${icon('plus')}</button></div></div>`;
+  return `<h2>Your runs</h2><p class="muted">Rep fits them around your lifting. Leg days stay short, and the long one lands where you're freshest.</p>
+    <h3 class="sheet-h">Which days?</h3>${pick('run-day', d.days)}
+    <h3 class="sheet-h">How much do you run now?</h3>
+    <div class="feelw run-lv" role="group" aria-label="How much you run now">${LV_OPTS.map(([v, l, sub]) => `<button data-act="run-lv" data-v="${v}" aria-pressed="${d.lv === v}"><b>${l}</b><small>${sub}</small></button>`).join('')}</div>
+    ${d.lv ? `<section class="set-group run-steps">${step('min', 'An easy run now', 'What you could do and still talk', d.min)}${step('to', 'Build up to', 'About 10% a week, no faster', d.to)}</section>
+    <h3 class="sheet-h">Soccer or another hard sport?</h3><p class="muted ci-sub">Pick the usual day, if there is one. Your run is optional then, and short the day after.</p>${pick('run-sport', d.sport)}
+    ${d.days.length >= 6 && d.lv !== 'reg' ? `<p class="ci-note">${icon('info')}<span>Going from ${d.lv === 'new' ? 'little running' : 'a run now and then'} to nearly every day is a real jump, so most of these are short and slow. If your shins, knees or feet start to ache, take a day out. The plan waits for you.</span></p>` : ''}` : ''}
+    <div class="sheet-foot${db.runPlan ? ' two' : ''}">${db.runPlan ? '<button class="btn secondary big" data-act="run-off">Turn off</button>' : ''}<button class="btn primary big" data-act="run-save"${d.lv && d.days.length ? '' : ' disabled'}>${db.runPlan ? 'Save' : 'Add my runs'}</button></div>`;
+}
+const drawRunPlan = () => { const el = document.getElementById('runplan'); if (el) el.innerHTML = runPlanBody() };
+
+// The run itself. The clock works from the start time, so it stays right when the phone locks or Rep is closed.
+const runSec = (r = db.run) => (r ? Math.max(0, ((r.at || Date.now()) - new Date(r.start) - (r.paused || 0)) / 1000) : 0);
+const RRING = 2 * Math.PI * 104;
+function runView() {
+  const r = db.run;
+  if (!r) return '';
+  const sec = runSec(), at = stepAtSec(r.steps, sec), over = r.min && !at;
+  return `<header class="bar"><button class="txt" data-act="run-drop">Discard</button><div class="ttl"><span>${RUN_KIND[r.k].n}</span><small>${r.min ? `${r.min} min planned` : 'No target'}</small></div>
+      <button class="txt end" data-act="home">Home</button></header>
+    <section class="run-live${r.at ? ' paused' : ''}">
+      <div class="run-ring" role="timer" aria-label="Time run"><svg viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="104"/><circle id="runring" class="fg" cx="120" cy="120" r="104" stroke-dasharray="${RRING}" stroke-dashoffset="${RRING * (1 - (r.min ? Math.min(1, sec / (r.min * 60)) : 0))}"/></svg>
+        <div><small id="runlbl">${r.at ? 'Paused' : over ? 'Extra time' : 'Time'}</small><b class="num" data-runclock>${runClock(sec)}</b><span id="runleft">${runLeftTxt(r, sec)}</span></div></div>
+      ${r.steps.length ? `<div class="run-now" id="runnow">${runNow(r, at)}</div>${stepsBar(r.steps)}<p class="run-key">${stepsKey(r.steps)}</p>` : ''}
+      <p class="run-cue">${RUN_KIND[r.k].cue}</p>
+    </section>
+    <div class="foot-bar two"><button class="btn secondary big" data-act="run-pause">${icon(r.at ? 'play' : 'pause')}${r.at ? 'Resume' : 'Pause'}</button><button class="btn primary big" data-act="run-end">${icon('check')}Finish run</button></div>`;
+}
+const runLeftTxt = (r, sec) => (!r.min ? '' : sec < r.min * 60 ? `${runClock(Math.ceil(r.min * 60 - sec))} left` : 'Planned time done');
+const runNow = (r, at) => (at ? `<b>${esc(r.steps[at.i].n)}</b><span class="num">${runClock(at.left)}</span>${r.steps[at.i + 1] ? `<small>Then ${esc(r.steps[at.i + 1].n.toLowerCase())}</small>` : '<small>Last stretch</small>'}` : '<b>That\'s the plan done</b><span></span><small>Finish, or keep going if it feels good</small>');
+let runAt = null; // the step last shown, so a change can beep
+function runTick() {
+  const r = db.run;
+  if (!r) return;
+  const sec = runSec(), at = stepAtSec(r.steps, sec), i = at ? at.i : r.steps.length;
+  document.querySelectorAll('[data-runclock]').forEach(el => { el.textContent = runClock(sec) });
+  if (!r.at && r.steps.length && runAt != null && runAt !== i) { beep(); navigator.vibrate?.([200, 100, 200]) }
+  runAt = i;
+  if (view !== 'run' || r.at) return;
+  const now = document.getElementById('runnow'), ring = document.getElementById('runring');
+  if (now) now.innerHTML = runNow(r, at);
+  if (ring && r.min) ring.setAttribute('stroke-dashoffset', RRING * (1 - Math.min(1, sec / (r.min * 60))));
+  document.getElementById('runleft').textContent = runLeftTxt(r, sec);
+  document.getElementById('runlbl').textContent = r.min && !at ? 'Extra time' : 'Time';
+}
+// iOS drops the screen lock when Rep leaves the screen, so ask again on the way back.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && db.run && !db.run.at) { wake = null; keepAwake(true) } });
+
+// One form for finishing a timed run, logging one from earlier and fixing one. r = what it starts from.
+let runEdit = null;
+const localInput = t => { const d = new Date(t); return `${dayKey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` };
+function runForm(r, mode) {
+  runEdit = { mode, r: { ...r } };
+  open(`<h2>${mode === 'end' ? 'Nice run' : mode === 'edit' ? 'Edit run' : 'Log a run'}</h2>
+    ${mode === 'end' ? '<p class="muted">Add the distance from your watch or treadmill, or leave it empty.</p>' : ''}
+    <form id="runf" autocomplete="off">
+      <div class="io"><label class="field"><span>Minutes</span><input class="big-in num" name="t" inputmode="${mode === 'new' ? 'decimal' : 'text'}" required placeholder="20" value="${r.sec ? runClock(r.sec) : ''}" aria-label="Minutes, or minutes and seconds like 24:30"></label>
+        <label class="field"><span>Miles</span><input class="big-in num" name="mi" inputmode="decimal" placeholder="0.0" value="${r.mi ? miTxt(r.mi) : ''}"></label></div>
+      <p class="run-pace" id="runpace" aria-live="polite">${runPaceTxt(r.sec, r.mi)}</p>
+      ${mode === 'end' ? '' : `<label class="field"><span>When</span><input class="when-in" type="datetime-local" name="at" value="${localInput(r.start)}" max="${localInput(Date.now())}" required></label>`}
+      <p class="acct-msg" id="run-msg" role="alert" hidden></p>
+      <h3 class="sheet-h">How did it feel?</h3>
+      <div class="feelw" role="group" aria-label="How the run felt">${FEELW.map(([v, l]) => `<button type="button" data-act="run-feel" data-v="${v}" aria-pressed="${r.feel === v}"><b>${l}</b></button>`).join('')}</div>
+      <div class="offs run-off"><button type="button" data-act="run-ouch" aria-pressed="${!!r.hurt}">Something hurt</button></div>
+      <div class="sheet-foot"><button class="btn primary big">Save run</button></div>
+    </form>`);
+}
+const runPaceTxt = (sec, mi) => (paceOf(sec, mi) ? `${paceOf(sec, mi)} a mile` : '');
+function saveRun(f, d) {
+  const { mode, r } = runEdit, sec = secOf(d.get('t')), miles = parseFloat(String(d.get('mi') || '').replace(',', '.')), msg = document.getElementById('run-msg');
+  const bad = t => { msg.textContent = t; msg.hidden = false };
+  if (sec < 30 || sec > 12 * 3600) return bad('Type the time as minutes, like 24 or 24:30.');
+  if (miles && (miles < 0 || miles > 100)) return bad('That distance looks off.');
+  const start = mode === 'end' ? r.start : new Date(d.get('at')).toISOString();
+  if (new Date(start) > Date.now()) return bad("That's in the future.");
+  const run = { ...r, start, end: mode === 'end' ? r.end : new Date(+new Date(start) + sec * 1000).toISOString(), sec, id: r.id || `r${Date.now()}` };
+  if (miles > 0) run.mi = +miles.toFixed(3); else delete run.mi;
+  const before = db.runs.filter(x => x.id !== run.id), best = Math.max(0, ...before.map(x => x.sec)), far = Math.max(0, ...before.map(x => x.mi || 0));
+  db.runs = [run, ...before].sort((a, b) => (a.start < b.start ? 1 : -1));
+  if (mode === 'end') { db.run = null; keepAwake(false) }
+  save(); runEdit = null; sheet.close();
+  if (mode === 'end') go('home'); else render();
+  if (run.hurt) toast('Saved. No run for two days');
+  else if (before.length && run.mi > far && far) toast(`Your farthest yet: ${miTxt(run.mi)} miles`, 'pr');
+  else if (before.length && run.sec > best) toast(`Your longest yet: ${runMin(run)} min`, 'pr');
+  else toast('Run saved');
+}
+const RUN_SRC = { watch: 'Apple Watch', hand: 'Typed in' };
+function runKpis(r) {
+  return `<div class="kpis small run"><div><b class="num">${r.mi ? miTxt(r.mi) : '–'}</b><small>miles</small></div><div><b class="num">${runClock(r.sec)}</b><small>time</small></div>
+    <div><b class="num">${paceOf(r.sec, r.mi) || '–'}</b><small>a mile</small></div></div>`;
+}
+const runLog = r => `<section class="card day-w run"><div class="dw-head"><div><h3>${RUN_KIND[r.k]?.n || 'Run'}</h3><p class="muted">${[time(r.start), r.feel ? `felt ${FEELW.find(f => f[0] === r.feel)[1].toLowerCase()}` : '', RUN_SRC[r.src]].filter(Boolean).join(' · ')}</p></div>
+    <button class="icon-btn small" data-act="run-info" data-id="${esc(r.id)}" aria-label="Open this run">${icon('chev')}</button></div>${runKpis(r)}</section>`;
+function runInfo(id) {
+  const r = db.runs.find(r => r.id === id);
+  if (!r) return;
+  open(`<p class="eyebrow">${day(r.start, true)}, ${time(r.start)}</p><h2>${RUN_KIND[r.k]?.n || 'Run'}</h2>${runKpis(r)}
+    ${r.hurt ? `<p class="ci-note">${icon('heart')}<span>You said something hurt on this one.</span></p>` : ''}
+    <div class="sheet-foot two"><button class="btn secondary big danger" data-act="run-del" data-id="${esc(id)}">Delete</button><button class="btn primary big" data-act="run-edit" data-id="${esc(id)}">Edit</button></div>`);
+}
+const runActs = {
+  runs() { runsSheet() },
+  'run-plan'() { runPlanSheet() },
+  'run-day'(b) { const d = +b.dataset.d, l = runDraft.days; runDraft.days = l.includes(d) ? l.filter(x => x !== d) : [...l, d]; drawRunPlan() },
+  'run-sport'(b) { const d = +b.dataset.d, l = runDraft.sport; runDraft.sport = l.includes(d) ? l.filter(x => x !== d) : [...l, d]; drawRunPlan() },
+  'run-lv'(b) { runDraft.lv = b.dataset.v; Object.assign(runDraft, RUN_LV[runDraft.lv]); drawRunPlan() },
+  'run-min'(b) {
+    const d = runDraft, k = b.dataset.k, v = d[k] + +b.dataset.d;
+    d[k] = Math.min(k === 'min' ? 60 : 90, Math.max(10, Math.round(v / 5) * 5));
+    if (d.to < d.min) d[k === 'min' ? 'to' : 'min'] = d[k];
+    drawRunPlan();
+  },
+  'run-save'() {
+    const d = runDraft, p = db.runPlan;
+    // New minutes or a new level start the build again from this week; new days alone don't.
+    const same = p && d.lv === p.lv && d.min === runWeek().lv.min;
+    db.runPlan = { days: d.days, sport: d.sport, lv: d.lv, to: d.to, min: same ? p.min : d.min, at: same ? p.at : new Date().toISOString() };
+    save(); sheet.close(); if (view === 'home') render(); else go('home');
+    toast(p ? 'Runs updated' : 'Runs added to your week');
+  },
+  async 'run-off'() {
+    if (!await ask('Turn off planned runs?', 'The runs you logged stay in History.', 'Turn off')) return;
+    db.runPlan = null; save(); render(); toast('Planned runs are off');
+  },
+  // Today's run on a lifting day: what it is, then start.
+  'run-today'() {
+    const t = todayRun(), r = t.r, steps = runSteps(r.k, r.min, db.runPlan.lv, t.lv.week);
+    open(`<p class="eyebrow">Today's run</p><h2>${RUN_KIND[r.k].n}</h2><p class="muted"><b class="num">${r.min} min</b> · ${RUN_KIND[r.k].cue}</p>${stepsBar(steps)}<p class="run-key">${stepsKey(steps)}</p>
+      <p class="ci-note">${icon('info')}<span>${esc(r.why)}</span></p>
+      <div class="hero-two"><button class="btn quiet" data-act="runs">See the week</button><button class="btn quiet" data-act="run-log">Log one instead</button></div>
+      <div class="sheet-foot"><button class="btn primary big" data-act="run-go" data-k="${r.k}" data-min="${r.min}">${icon('play')}Start run</button></div>`);
+  },
+  'run-go'(b) {
+    if (sheet.open) sheet.close();
+    if (db.active) { go('workout'); return toast('Finish this workout first') }
+    if (db.run) return go('run');
+    const k = b.dataset.k, min = +b.dataset.min || 0;
+    try { audio ||= new AudioContext(); audio.resume() } catch {}
+    db.run = { start: new Date().toISOString(), k, min, steps: runSteps(k, min, db.runPlan?.lv, db.runPlan ? runWeek().lv.week : 1), paused: 0 };
+    runAt = 0; keepAwake(true); save(); go('run');
+  },
+  'run-open'() { go('run') },
+  'run-pause'() {
+    const r = db.run;
+    if (r.at) { r.paused = (r.paused || 0) + Date.now() - r.at; r.at = null; keepAwake(true) } else { r.at = Date.now(); keepAwake(false) }
+    try { audio ||= new AudioContext(); audio.resume() } catch {}
+    save(); render();
+  },
+  // The clock keeps going behind the form, so closing it goes back to the run.
+  'run-end'() { const r = db.run; runForm({ start: r.start, end: new Date(r.at || Date.now()).toISOString(), sec: Math.round(runSec()), k: r.k, src: 'rep' }, 'end') },
+  async 'run-drop'() {
+    if (runSec() > 60 && !await ask('Discard this run?', "It won't be saved.", 'Discard run')) return;
+    db.run = null; keepAwake(false); save(); go('home');
+  },
+  'run-log'() { runForm({ start: new Date(Date.now() - 30 * 60000).toISOString(), k: 'free', src: 'hand' }, 'new') },
+  'run-edit'(b) { runForm(db.runs.find(r => r.id === b.dataset.id), 'edit') },
+  'run-info'(b) { runInfo(b.dataset.id) },
+  async 'run-del'(b) {
+    const id = b.dataset.id;
+    if (!await ask('Delete this run?', "This can't be undone.", 'Delete run')) return;
+    db.runs = db.runs.filter(r => r.id !== id); save(); render(); toast('Run deleted');
+  },
+  'run-feel'(b) {
+    const on = runEdit.r.feel === b.dataset.v;
+    if (on) delete runEdit.r.feel; else runEdit.r.feel = b.dataset.v;
+    b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', !on && x === b));
+  },
+  'run-ouch'(b) { if (runEdit.r.hurt) delete runEdit.r.hurt; else runEdit.r.hurt = 1; b.setAttribute('aria-pressed', !!runEdit.r.hurt) },
+  'run-fine'() { db.runOk = new Date().toISOString(); save(); render() },
+};
+document.addEventListener('input', e => {
+  const f = e.target.form;
+  if (f?.id === 'runf' && (e.target.name === 't' || e.target.name === 'mi')) document.getElementById('runpace').textContent = runPaceTxt(secOf(f.elements.t.value), parseFloat(f.elements.mi.value.replace(',', '.')));
+});
+
 // --- why is it stuck ---
 // stuck.js finds the lift, weighs the clues and writes the fix; this part draws the case and runs the fix inside your workouts.
 // db.fix = the fix under way, db.fixes = finished ones, db.told = your answers about sleep and food (they count for a month).
@@ -1555,8 +1840,9 @@ function suggBlock() {
 }
 
 function render() {
+  if (view === 'run' && !db.run) view = 'home'; // finished on another device
   app.dataset.view = view;
-  app.innerHTML = { home, workout, picker, routine, history, quiz: quizView }[view]();
+  app.innerHTML = { home, run: runView, workout, picker, routine, history, quiz: quizView }[view]();
   const strip = document.getElementById('strip');
   if (strip) strip.scrollLeft = strip.querySelector('[aria-pressed=true]')?.parentElement.offsetLeft || strip.scrollWidth;
   if (view === 'picker') watchMore();
@@ -1730,6 +2016,7 @@ function settings() {
         <div class="mini-step"><button data-act="rest-def" data-d="-15" aria-label="Shorter rest">${icon('minus')}</button><b class="num" id="restdef">${mmss(rest)}</b><button data-act="rest-def" data-d="15" aria-label="Longer rest">${icon('plus')}</button></div></div>
       <button class="set-row" data-act="gear"><span class="tile">${icon('stack')}</span><span><b>Equipment</b><small>${esc(gearSummary())}</small></span>${icon('chev', 'ic chev')}</button>
       <button class="set-row" data-act="quiz"><span class="tile">${icon('sparkle')}</span><span><b>${db.routines.length ? 'Get a new recommended plan' : 'Plan my week'}</b><small>From your days, goals and equipment</small></span>${icon('chev', 'ic chev')}</button>
+      <button class="set-row" data-act="run-plan"><span class="tile">${icon('shoe')}</span><span><b>Runs</b><small>${db.runPlan ? `${db.runPlan.days.length === 7 ? 'Every day' : daysText(db.runPlan.days)} · easy run ${runWeek().lv.min} min` : 'Add them around your lifting days'}</small></span>${icon('chev', 'ic chev')}</button>
       <button class="set-row" data-act="new-routine"><span class="tile">${icon('plus')}</span><span><b>New routine</b><small>Build one exercise by exercise</small></span>${icon('chev', 'ic chev')}</button>
     </section>
     <p class="fine">${acct.token ? 'Your routines and workouts are saved on this phone and to your account.' : 'Your routines and workouts are saved on this phone only.'}</p>
@@ -1802,7 +2089,7 @@ function logSet(i, s) {
 
 // --- actions ---
 const act = {
-  start() { db.active ||= { start: new Date().toISOString(), ex: [], loc: defaultLoc() }; save(); go('workout') },
+  start() { if (runBusy()) return; db.active ||= { start: new Date().toISOString(), ex: [], loc: defaultLoc() }; save(); go('workout') },
   loc(b) {
     const a = db.active, before = a.ex.map(x => x.id).join();
     if (a.base) { const c = a.say?.place ? unsay(a.say, 'place') : { ...emptySay(), ...a.say }; a.loc0 = db.loc = b.dataset.v; applySay(a, c) }
@@ -1814,6 +2101,7 @@ const act = {
   pick() { pickFor = view; picked = []; query = ''; tab = 'All'; shown = PAGE; go('picker') },
   back() { const to = pickFor; pickFor = null; picked = []; go(to) },
   home() { go('home') },
+  ...runActs,
   settings() { settings() },
   acct() { acctSheet() },
   async 'sync-now'(b) { b.disabled = true; const msg = await syncNow(); b.disabled = false; toast(msg || 'Everything is synced') },
@@ -1835,6 +2123,7 @@ const act = {
       </div>`);
   },
   stretch() {
+    if (runBusy()) return;
     if (db.active) { go('workout'); return toast('Finish this workout first') }
     db.active = { start: new Date().toISOString(), name: 'Rest day stretch', kind: 'stretch', loc: defaultLoc(),
       ex: stretchPlan().map(x => ({ ...x, sets: [] })) };
@@ -1842,6 +2131,7 @@ const act = {
   },
   run(b) {
     if (sheet.open) sheet.close();
+    if (runBusy()) return;
     if (db.active) { go('workout'); return toast('Finish this workout first') }
     const r = db.routines.find(r => r.id === b.dataset.id), n = tuneOf(r);
     // Exercises you said felt off the last time you did this routine get a swap suggestion.
@@ -2200,6 +2490,8 @@ document.addEventListener('submit', e => {
     const i = db.routines.findIndex(r => r.id === draft.id);
     if (i < 0) db.routines.push({ ...draft, id: 'r' + Date.now() }); else db.routines[i] = draft;
     save(); go('home'); toast('Routine saved');
+  } else if (f.id === 'runf') {
+    saveRun(f, d);
   } else if (f.id === 'stuckf') {
     const q = f.elements.q, t = q.value; q.blur(); q.value = ''; if (t.trim()) askStuck(t);
   } else if (f.id === 'say') {
@@ -2247,6 +2539,7 @@ document.addEventListener('scroll', e => {
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden' }, true);
 
 setInterval(holdTick, 250);
+setInterval(runTick, 500);
 setInterval(() => {
   const a = db.active, el = document.getElementById('elapsed');
   if (!a) return;
