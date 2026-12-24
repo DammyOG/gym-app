@@ -32,7 +32,9 @@ function hear(text, now = emptySay(), names = []) {
   const stop = redFlag(t);
   if (stop) return { ...out, stop };
   // Each part of the sentence speaks for itself: "knee is fine but my elbow hurts".
-  for (const part of t.split(/[.,;!?]|\bbut\b|\band\b|\bthough\b/i)) {
+  // "anything but curls" and "sick of curls" ask for a swap.
+  const parts = t.replace(/\b(any|every)thing (but|except|other than)\b/gi, 'swap').replace(/\b(sick|tired|bored) (of|with)\b/gi, 'swap');
+  for (const part of parts.split(/[.,;!?]|\bbut\b|\band\b|\bthough\b/i)) {
     for (const [j, re] of Object.entries(JOINT_RE)) {
       if (!re.test(part) || (j === 'back' && /\bback (to|on|at|from|in)\b|\bcome back\b|\bback off\b/i.test(part))) continue;
       const bad = BAD.test(part.replace(/\bnot (that )?(sore|bad|hurting)\b|\bno pains?\b|\bdoesn'?t hurt\b|\bno longer \w+/gi, ''));
@@ -64,7 +66,7 @@ function hear(text, now = emptySay(), names = []) {
   if (out.place !== 'here') { delete out.have; delete out.gym }
   const top = /(?:up to|max(?:es|ing)?(?: out)?(?: at| of)?|heaviest (?:is|one is|are)|only go(?:es)? to|stops? at)\s*(\d{2,3})(?!\s*-?\s*min)/i.exec(t);
   if (top) out.dbMax = +top[1];
-  if (/\b(tired|exhausted|(barely |hardly |only )?slept (like |only |about )?(\w+ )?(hours?|badly)|no sleep|bad sleep|hung ?over|jet ?lag(ged)?|wiped|drained|low energy|under the weather|getting over a cold|(go|take it) easy|light day|deload)\b/i.test(t)) out.tired = true;
+  if (/\b(tired(?! of)|exhausted|(barely |hardly |only )?slept (like |only |about )?(\w+ )?(hours?|badly)|no sleep|bad sleep|hung ?over|jet ?lag(ged)?|wiped|drained|low energy|under the weather|getting over a cold|(go|take it) easy|light day|deload)\b/i.test(t)) out.tired = true;
   else if (/\bfeel(ing)? (great|strong|good|fresh)\b/i.test(t)) delete out.tired;
   return cleanSay(out, names.length);
 }
