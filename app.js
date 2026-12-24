@@ -91,7 +91,7 @@ function adopt(copy) {
   const json = JSON.stringify(db);
   idb.put(json).catch(() => {});
   try { localStorage.setItem('rep', json) } catch {}
-  if (!sheet.open && (view === 'home' || view === 'history')) render();
+  if (!sheet.open && (view === 'home' || view === 'history' || view === 'run' && !db.run)) render();
 }
 
 function restore() {
@@ -1840,6 +1840,7 @@ function suggBlock() {
 }
 
 function render() {
+  if (view === 'run' && !db.run) view = 'home'; // finished on another device
   app.dataset.view = view;
   app.innerHTML = { home, run: runView, workout, picker, routine, history, quiz: quizView }[view]();
   const strip = document.getElementById('strip');
