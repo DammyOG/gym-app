@@ -855,6 +855,7 @@ body:has(#sheet[open]) { overflow: hidden; }
 .case-ab small { color: var(--text-2); font-size: 14px; }
 .case-story { display: grid; grid-template-columns: 18px 1fr; gap: 9px; padding-top: 12px; border-top: 1px solid var(--line-2); }
 .case-story .ic { width: 18px; height: 18px; margin-top: 2px; color: var(--accent-text); }
+.case-hint { margin: -6px 0 10px; color: var(--text-2); font-size: 14.5px; }
 .case-list { display: grid; gap: 8px; }
 .case-list button { display: grid; gap: 2px; padding: 12px 14px; border-radius: 15px; background: var(--s2); text-align: left; transition: transform .15s var(--ease); }
 .case-list button:active { transform: scale(.98); }

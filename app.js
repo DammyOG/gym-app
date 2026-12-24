@@ -1313,7 +1313,7 @@ function stuckSheet(id) {
 }
 const drawStuck = () => { const el = document.getElementById('stuck'); if (el && stuckS) { const q = el.querySelector('input')?.value || ''; el.innerHTML = stuckBody(); const i = el.querySelector('input'); if (i) i.value = q } };
 const stepsRow = (f, now = -1) => `<ol class="case-steps">${f.steps.map((s, i) => `<li class="${i < now ? 'done' : i === now ? 'now' : ''}"><small>Week ${i + 1}</small><b class="num">${s.w}</b><span>${s.s} × ${s.r}</span></li>`).join('')}</ol>`;
-const notesOf = f => f.notes.map(n => (n === 'add' ? `${find(f.add.id)?.n || 'A helper lift'} is back, ${f.add.s} sets on the same day.` : n));
+const notesOf = f => f.notes.map(n => (n === 'add' ? `${find(f.add.id)?.n || 'A helper lift'} is back, ${f.add.s} sets on the same day.` : n).replace(/ × /g, '\u00a0×\u00a0'));
 // Best weight of every session, with the stuck stretch marked.
 function caseChart(s) {
   const l = s.log.filter(x => !x.soft && x.w).slice(-16), t0 = l[0].t, t1 = Math.max(l.at(-1).t, t0 + 1), vs = l.map(x => x.w), lo = Math.min(...vs), hi = Math.max(...vs);
@@ -1346,7 +1346,7 @@ function stuckBody() {
       ${story && !stuckS.pick ? `<p class="case-story">${icon('sparkle')}<span>${esc(story)}</span></p>` : ''}</section>
     <p class="say-msg" role="status">${esc(msg)}</p>
     ${hurt ? '' : `<h3 class="sheet-h">Your four-week fix</h3>${stepsRow(f)}<ul class="case-notes">${notesOf(f).map(n => `<li>${icon('check')}${esc(n)}</li>`).join('')}</ul>`}
-    ${rest.length ? `<h3 class="sheet-h">Also found</h3><div class="case-list">${rest.map(h => `<button data-act="stuck-pick" data-k="${h.k}"${hurt ? ' disabled' : ''}><b>${esc(h.t)}</b><span>${esc(h.d)}</span></button>`).join('')}</div>` : ''}
+    ${rest.length ? `<h3 class="sheet-h">Also found</h3>${hurt ? '' : '<p class="case-hint">Tap one to build the fix around it instead.</p>'}<div class="case-list">${rest.map(h => `<button data-act="stuck-pick" data-k="${h.k}"${hurt ? ' disabled' : ''}><b>${esc(h.t)}</b><span>${esc(h.d)}</span></button>`).join('')}</div>` : ''}
     ${seg('sleep', 'Sleeping enough?', [['fine', 'Yes'], ['short', 'Not lately']])}${seg('food', 'Eating enough?', [['enough', 'Yes'], ['less', 'Eating less']])}
     ${clear.length ? `<details class="say-taps"><summary>Ruled out: ${clear.length}</summary><ul class="case-clear">${clear.map(c => `<li>${icon('check')}<span><b>${esc(c.t)}</b> ${esc(c.d)}</span></li>`).join('')}</ul></details>` : ''}
     <form id="stuckf" class="say-form" autocomplete="off"><input name="q" enterkeyhint="send" maxlength="300" placeholder="Anything Rep can't see?" aria-label="Tell Rep what it can't see in your log"><button class="say-send" aria-label="Send">${icon('up')}</button></form>
