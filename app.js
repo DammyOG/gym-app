@@ -1424,7 +1424,7 @@ function goalCard() {
   return `<button class="card card-hit goal-card${n.done ? ' won' : ''}" data-act="goal"><span class="week-top"><b>${esc(g.t)}</b>${icon(n.done ? 'trophy' : 'chev', 'ic')}</span>
     <span class="meter"><i style="width:${n.pct * 100}%"></i></span><small>${esc(n.done ? 'Done. You said it, you did it' : n.line)}</small></button>`;
 }
-const goalHow = g => (g.kind === 'lift' ? `Week by week: ${[...new Set([1, 2, 3, 4].map(k => stepAt(g, k)))].join(', ')} lbs.` : g.kind === 'days' ? `That's about ${Math.max(1, Math.round(g.n / ymDays(g.ym) * 7))} days a week. Home keeps count.`
+const goalHow = g => (g.kind === 'lift' ? `Week by week: ${[...new Set([1, 2, 3, 4].map(k => stepAt(g, k)))].join(', then ')} lbs.` : g.kind === 'days' ? `That's about ${Math.max(1, Math.round(g.n / ymDays(g.ym) * 7))} days a week. Home keeps count.`
   : g.kind === 'part' ? `Rep adds ${find(g.id)?.n || 'an exercise'} to your workouts until you reach ${g.n} sets a week.` : 'Home keeps count after every workout.');
 // A goal for a neglected part: one exercise joins today's workout while the week is short of it.
 function goalIn(a) {

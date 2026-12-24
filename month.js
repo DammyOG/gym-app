@@ -81,7 +81,7 @@ function goalsFor(m, find, io, now = Date.now()) {
 
 // Weekly steps for a lift goal: the weight to reach by the end of each week of the month.
 const weekOf = d => Math.min(4, Math.ceil(new Date(d).getDate() / 7)); // the 29th to the 31st belong to week 4
-const stepAt = (g, wk) => { const k = Math.round((g.w - g.from) / (g.step || 5)); return Math.min(g.w, g.from + Math.ceil(k * wk / 4) * (g.step || 5)) };
+const stepAt = (g, wk) => { const k = Math.round((g.w - g.from) / (g.step || 5)); return Math.min(g.w, g.from + Math.round(k * wk / 4) * (g.step || 5)) };
 /**
  * Where a goal stands. Returns { done, over, now, of, line, pct }: line is one short sentence for Home, over is true once its month has passed.
  */
