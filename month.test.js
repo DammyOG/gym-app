@@ -22,6 +22,14 @@ A.deepEqual(sl.map(s => s.id), ['days', 'lbs', 'race', 'body', 'fix', 'best', 'g
 A(sl[0].p.includes('4 days') && sl[0].p.includes('the 28th'));
 A(!JSON.stringify(M.storyAsk(m, sl)).includes('undefined'));
 
+// Runs: their days count as days trained, for the slide and for the goal.
+{ const run = d => ({ id: d, start: new Date(d + 'T07:00').toISOString(), sec: 1200 }), rs = ['2026-11-02', '2026-11-25', '2026-10-02', '2026-10-05'].map(run), r = M.monthOf(all, find, '2026-11', DEC, rs);
+  A.deepEqual([r.days.length, r.ran, r.gap, r.before, r.sets, r.lbs], [13, [2, 25], { off: 3, back: 9 }, 10, m.sets, m.lbs]);
+  A(M.slidesOf(r)[0].p.endsWith('You ran on 2 of your 13 days.')); A.equal(M.monthOf(nov.slice(0, 3), find, '2026-11', DEC, rs), null);
+  A.equal(M.goalNow({ kind: 'days', ym: '2026-11', n: 14, t: 'x' }, all, find, DEC, rs).now, 13);
+  const daily = Array.from({ length: 30 }, (_, i) => run(`2026-11-${String(i + 1).padStart(2, 0)}`));
+  A(!M.goalsFor(M.monthOf(all, find, '2026-11', DEC, daily), find, io, DEC).some(g => g.kind === 'days'), 'no goal below what you already do'); }
+
 // Goals: for this month while it is young, else the next. Then they track the log.
 const g = M.goalsFor(m, find, io, DEC);
 A.deepEqual(g.map(x => x.kind), ['lift', 'days', 'part']); A(g.every(x => x.ym === '2026-12'));
