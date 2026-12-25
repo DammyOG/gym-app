@@ -27,6 +27,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { GYM_PROMPT, GYM_SYSTEM, SAY_SYSTEM, STORY_SYSTEM, STUCK_SYSTEM, claudeRunner, cleanGymAnswer, cleanPhoto, cleanSayAnswer, cleanSayAsk, cleanStoryAnswer, cleanStoryAsk, cleanStuckAnswer, cleanStuckAsk, readObject, sayPrompt, storyPrompt, stuckPrompt } from './ai.mjs';
+import { readWorkouts, sayWorkouts } from './watch.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_DATA = 2 * 1024 * 1024;         // one person's saved data
@@ -52,6 +53,12 @@ export function openDb(dir) {
     CREATE TABLE IF NOT EXISTS ai (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       day TEXT NOT NULL DEFAULT '', used INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS watch_keys (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, seen INTEGER);
+    CREATE TABLE IF NOT EXISTS watch (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, id TEXT NOT NULL,
+      start INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (user_id, id));
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   return db;
@@ -99,6 +106,15 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
     dropUser: db.prepare('DELETE FROM users WHERE id = ?'),
     ai: db.prepare('SELECT day, used FROM ai WHERE user_id = ?'),
     aiUse: db.prepare('UPDATE ai SET day = ?, used = ? WHERE user_id = ?'),
+    watchKey: db.prepare('SELECT user_id FROM watch_keys WHERE hash = ?'),
+    watchKeyOf: db.prepare('SELECT created, seen FROM watch_keys WHERE user_id = ?'),
+    setWatchKey: db.prepare('INSERT OR REPLACE INTO watch_keys (user_id, hash, created, seen) VALUES (?, ?, ?, NULL)'),
+    seeWatchKey: db.prepare('UPDATE watch_keys SET seen = ? WHERE user_id = ?'),
+    dropWatchKey: db.prepare('DELETE FROM watch_keys WHERE user_id = ?'),
+    watchOne: db.prepare('SELECT body FROM watch WHERE user_id = ? AND id = ?'),
+    watchPut: db.prepare('INSERT OR REPLACE INTO watch (user_id, id, start, body) VALUES (?, ?, ?, ?)'),
+    watchOld: db.prepare('DELETE FROM watch WHERE user_id = ? AND start < ?'),
+    watchAll: db.prepare('SELECT body FROM watch WHERE user_id = ? AND start >= ? ORDER BY start DESC LIMIT 200'),
     setting: db.prepare('SELECT value FROM settings WHERE key = ?'),
   };
   const signupsOpen = () => q.setting.get('signups')?.value !== 'closed';
@@ -128,6 +144,15 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
     if (!USERNAME.test(username)) return { bad: fail(400, 'bad_username', 'Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore.') };
     if (password.length < 8 || password.length > 200) return { bad: fail(400, 'bad_password', 'Passwords need at least 8 characters.') };
     return { username, password };
+  };
+
+  // The iPhone shortcut's own key. It can hand in workouts and ask for today's run, and nothing else:
+  // it can't read or change anything else saved here, so losing it doesn't lose the account.
+  const watchUser = (body, ip) => {
+    if (loginIpLimit.over(ip)) return { bad: fail(429, 'slow_down', 'Too many tries. Wait 15 minutes and try again.') };
+    const key = typeof body?.key === 'string' ? body.key.trim() : '', row = /^rw_[A-Za-z0-9_-]{32}$/.test(key) ? q.watchKey.get(sha(key)) : null;
+    if (!row) { loginIpLimit.hit(ip); return { bad: fail(401, 'wrong_key', "Rep doesn't know this key. Make a new one in Rep, under Settings, Apple Watch.") }; }
+    return { id: row.user_id };
   };
 
   // One question to Claude: signed in, switched on for this account, and under today's cap.
@@ -182,6 +207,51 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
       if (bad) return bad;
       const o = readObject(text);
       return o ? { status: 200, body: { words: cleanStoryAnswer(o, asked) } } : fail(502, 'ai_failed', 'Claude did not answer.');
+    },
+
+    // Workouts from the iPhone shortcut. Sending the same ones again changes nothing, so it sends the last few every time.
+    'POST /watch': async (req, body, ip) => {
+      const { bad, id } = watchUser(body, ip);
+      if (bad) return bad;
+      const got = readWorkouts(body.workouts, now());
+      let fresh = 0;
+      for (const w of got.items) {
+        const old = q.watchOne.get(id, w.id), was = old && JSON.parse(old.body);
+        if (!old) fresh++;
+        // A later send can fill in what was blank, but a blank never wipes what is known.
+        q.watchPut.run(id, w.id, Date.parse(w.start), JSON.stringify({ ...was, ...w }));
+      }
+      q.watchOld.run(id, now() - 90 * 86400e3);
+      if (got.items.length) q.seeWatchKey.run(now(), id);
+      return { status: got.items.length ? 200 : 422, body: { got: got.items.length, fresh, message: sayWorkouts(got, fresh) } };
+    },
+    // Today's planned run, for a shortcut on the watch that starts it. The app leaves the days ahead in its saved data.
+    'POST /watch/today': async (req, body, ip) => {
+      const { bad, id } = watchUser(body, ip);
+      if (bad) return bad;
+      const d = q.getData.get(id), data = d ? JSON.parse(d.body) : {}, day = new Date(now()).toLocaleDateString('en-CA');
+      const run = data.ahead?.[day], min = Number(run?.min || data.runPlan?.min);
+      return { status: 200, body: { minutes: min > 0 && min < 300 ? Math.round(min) : 15, name: typeof run?.n === 'string' ? run.n.slice(0, 40) : 'Easy run' } };
+    },
+    'GET /watch': async (req) => {
+      const me = whoami(req);
+      if (!me) return fail(401, 'signed_out', 'Sign in again.');
+      const k = q.watchKeyOf.get(me.id);
+      return { status: 200, body: { key: !!k, seen: k?.seen ?? null, items: q.watchAll.all(me.id, now() - 30 * 86400e3).map((r) => JSON.parse(r.body)) } };
+    },
+    // A new key replaces the old one. It is shown once and kept only as a hash.
+    'POST /watch/key': async (req) => {
+      const me = whoami(req);
+      if (!me) return fail(401, 'signed_out', 'Sign in again.');
+      const key = 'rw_' + randomBytes(24).toString('base64url');
+      q.setWatchKey.run(me.id, sha(key), now());
+      return { status: 201, body: { key } };
+    },
+    'DELETE /watch/key': async (req) => {
+      const me = whoami(req);
+      if (!me) return fail(401, 'signed_out', 'Sign in again.');
+      q.dropWatchKey.run(me.id);
+      return { status: 200, body: { ok: true } };
     },
 
     'POST /signup': async (req, body, ip) => {
@@ -303,7 +373,7 @@ export function createApp({ dir, origins = [], maxUsers = 50, now = Date.now, as
     requestLimit.hit(ip);
     const route = routes[`${req.method} ${path}`];
     if (!route) return send(404, { error: 'not_found' });
-    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : path === '/ai/gym' && whoami(req) ? 1_500_000 : path === '/ai/stuck' || path === '/ai/story' ? 12_000 : 4096; // photos only from signed-in people
+    const length = Number(req.headers['content-length'] || 0), max = path === '/data' ? MAX_DATA + 4096 : path === '/ai/gym' && whoami(req) ? 1_500_000 : path === '/ai/stuck' || path === '/ai/story' ? 12_000 : path === '/watch' ? 32_000 : 4096; // photos only from signed-in people
     if (length > max) return send(413, { error: 'too_big', message: 'That is more data than one account can hold.' });
     // JSON only: a plain web form on another site cannot send that without asking first.
     if (length && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(415, { error: 'not_json' });

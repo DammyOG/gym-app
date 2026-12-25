@@ -36,6 +36,14 @@ assert.deepStrictEqual(m.gone, { 'w:a': 300, 'r:r1': 300 });
 m = mergeDb({ saved: 10, active: { start: 'x', ex: [] }, workouts: [] }, { saved: 20, active: null, workouts: [w('x')] });
 assert.strictEqual(m.active, null); assert.strictEqual(m.workouts.length, 1);
 
+// Runs from two devices come together the same way, and a deleted one stays deleted.
+const run = (id, start) => ({ id, start, sec: 900 });
+const one = { saved: 5, workouts: [], runs: [run('r1', '2026-12-01'), run('r2', '2026-12-02')], run: null };
+const had = idsOf(one); one.runs.pop(); noteGone(one, had, 5);
+m = mergeDb(one, { saved: 9, workouts: [], runs: [run('r3', '2026-12-03'), run('r2', '2026-12-02')] });
+assert.deepStrictEqual(m.runs.map(r => r.id), ['r3', 'r1']);
+assert.ok(!('runs' in mergeDb({ saved: 1 }, { saved: 2 })), 'data from before runs stays as it was');
+
 // An empty or missing copy changes nothing.
 assert.ok(sameData(mergeDb(phone, null), phone));
 assert.ok(sameData(mergeDb({ workouts: [], routines: [], custom: [] }, tablet), tablet));
