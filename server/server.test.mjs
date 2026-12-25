@@ -223,6 +223,20 @@ test('a stuck lift: known clues in, a known cause and a checked write-up back', 
   await s.stop();
 });
 
+test('a month in review: words for the slides asked, each one checked', async () => {
+  let answer = {};
+  const s = await start({ ask: async () => JSON.stringify(answer) });
+  const { token } = (await s.call('POST', '/signup', { username: 'dami', password: 'correct horse' })).body;
+  s.app.db.prepare('INSERT INTO ai (user_id) SELECT id FROM users').run();
+  const body = { month: 'November', slides: [{ id: 'days', plain: 'You showed up 12 times.', facts: { training_days: 12, longest_break_days: 4 } }, { id: 'lbs', plain: 'x', facts: { pounds_moved: 104000 } }, { id: 'best', plain: 'x', facts: { set: '205 lbs for 8' } }, { id: 'evil', plain: 'x' }] };
+  assert.equal((await s.call('POST', '/ai/story', { month: 'November', slides: [] }, token)).status, 400);
+  answer = { days: { t: 'Twelve days, 12 workouts', p: 'One 4 day break — then right back.' }, lbs: { t: '104,000 pounds later', p: 'The floor asked for a break.' }, best: { t: 'Go for 225 next', p: 'You can.' }, evil: { t: 'a', p: 'b' } };
+  assert.deepEqual((await s.call('POST', '/ai/story', body, token)).body.words, { days: { t: 'Twelve days, 12 workouts', p: 'One 4 day break, then right back.' }, lbs: { t: '104,000 pounds later', p: 'The floor asked for a break.' } }, 'a made-up number and an unknown slide are left out');
+  answer = { days: { t: 'Leaner already', p: 'All that fat is gone.' }, best: { t: 'one two three four five six seven eight nine ten eleven twelve thirteen', p: 'x' } };
+  assert.deepEqual((await s.call('POST', '/ai/story', body, token)).body.words, {}, 'nothing about bodies, nothing too long');
+  await s.stop();
+});
+
 const LINE = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join('|');
 const AT = '2023-11-14T17:00:00-05:00', TO = '2023-11-14T17:24:00-05:00';   // the test clock starts at 5:13 PM that day
 

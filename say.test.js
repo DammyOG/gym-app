@@ -18,6 +18,7 @@ const cases = [
   ['baby is asleep, keep it quiet', { place: 'quiet' }],
   ['working out at home, 40 min', { place: 'home', min: 40 }],
   ['Slept four hours, go easy on me', { tired: true }],
+  ['sick of lunges, tired of squats too', {}],
   ["Someone's camped in the rack", { rack: true }],
   ['the bench is taken', { rack: true }],
   ['hello there', {}],
@@ -31,6 +32,8 @@ assert.deepStrictEqual(h('skip the lunges', undefined, names), { drop: [1] });
 assert.deepStrictEqual(h('swap the leg press please', undefined, names), { swap: [2] });
 assert.deepStrictEqual(h('no deadlifts today', undefined, names), { drop: [3] });
 assert.deepStrictEqual(h('no idea what to do', undefined, names), {});
+assert.deepStrictEqual(h("can we do anything but lunges, I'm sick of them", undefined, names), { swap: [1] });
+assert.deepStrictEqual(h("I'm tired of leg press", undefined, names), { swap: [2] });
 
 for (const t of ['something popped in my shoulder', 'sharp pain in my elbow', 'my hand is numb', "I can't lift my arm", 'knee is swollen', 'felt dizzy after set 2']) assert.equal(hear(t).stop, 'injury', t);
 for (const t of ['chest pain', 'my chest feels tight', "I can't breathe", 'pressure in my chest']) assert.equal(hear(t).stop, 'chest', t);
