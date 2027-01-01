@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Preview with made-up data</title><style>body{margin:0;background:#33363b;display:flex;gap:16px;padding:10px;zoom:var(--z,1)}iframe{border:0;border-radius:36px;flex:none;background:#000}</style><body><script src="plan.js"></script><script>
+// Invented workouts, only to look at the screens. ?s=home,note,lift,summary,soccer,break,run
+const q=new URLSearchParams(location.search),S=(q.get('s')||'home').split(','),W=+(q.get('w')||390),H=+(q.get('h')||844),D=864e5,T=q.get('theme')||'dark';
+document.body.style.setProperty('--z',q.get('z')||1);document.documentElement.style.colorScheme=T;
+const mk=(lib,{done=3,gap=2,min=58,n=9}={})=>{const now=Date.now(),wd=new Date().getDay();
+ const p=buildPlan({days:[wd,(wd+2)%7,(wd+4)%7],exp:'intermediate',goals:['strength','muscle'],focus:[],equip:'gym',split:'full',perDay:6});
+ const routines=p.map((r,i)=>({id:'r'+i,name:r.name,days:r.days,ex:r.ex.map(x=>({...x,t:{...x.t,s:4},n:lib.get(x.id).n}))})),W=[205,150,125,155,20,65],workouts=[];
+ for(let k=0;k<n;k++){const r=routines[(300-1-k)%3],st=now-(gap+k*2)*D-36e5;workouts.push({start:new Date(st).toISOString(),end:new Date(st+min*6e4).toISOString(),name:r.name,rid:r.id,loc:'gym',feel:'good',fl:4,ex:r.ex.map((x,j)=>({id:x.id,n:x.n,t:x.t,...(done<4?{skip:1}:{}),sets:Array.from({length:done},()=>({w:W[j]-k,r:+x.t.r.match(/\d+$/)[0]}))}))})}
+ workouts.forEach(w=>w.ex.forEach(x=>x.sets.forEach(s=>s.w=Math.round(s.w/5)*5||5)));
+ return{workouts,active:null,custom:[],runs:[],routines,profile:{exp:'intermediate',equip:'gym',kit:[]},stories:{},saved:now}};
+(async()=>{const lib=new Map((await (await fetch('exercises.json')).json()).map(e=>[e.id,e]));let n=0;
+ for(const s of S){const y=new Date(Date.now()-D);y.setHours(18,0,0,0);const at=h=>new Date(+y+h*36e5).toISOString();let db=mk(lib),items=[];const pm=new Date();pm.setDate(0);db.stories[pm.toLocaleDateString('en-CA').slice(0,7)]={seen:1};const st=db.stories;
+ if(s==='soccer'||s==='leg'){db={...mk(lib,{done:4}),stories:st};items=[{id:'s',t:'soccer',name:'Soccer',start:at(0),end:at(1.5),sec:5400,hr:156,max:191}]}
+ if(s==='break'||s==='breaklift')db={...mk(lib,{done:4,gap:17}),stories:st};
+ if(s==='summary')db={...mk(lib,{n:0}),stories:st};
+ if(s==='run'){db={...mk(lib,{done:4,gap:1}),stories:st};db.routines.forEach((r,i)=>r.days=[(new Date().getDay()+1+2*i)%7]);db.runs=[{id:'x',start:at(-10),end:at(-9.6),sec:1440,mi:2.5,k:'easy',src:'watch',hr:171,max:183}];db.runPlan={days:[0,1,2,3,4,5,6],min:20,to:30,lv:'some',at:Date.now()-20*D,long:(new Date().getDay()+3)%7};items=[{id:'s',t:'soccer',name:'Soccer',start:at(-96),end:at(-94.5),sec:5400,hr:156,max:191}]}
+ localStorage.clear();localStorage.setItem('rep-watch',JSON.stringify({key:true,items}));localStorage.setItem('rep',JSON.stringify({...db,saved:Date.now()+1e6*++n}));
+ const f=document.createElement('iframe');f.width=W;f.height=H;f.style.colorScheme=T;f.src='index.html?'+n;document.body.append(f);
+ await new Promise(r=>f.onload=r);const g=f.contentWindow,run=c=>g.eval(c);await new Promise(r=>setTimeout(r,2500));
+ if(s==='home'||s==='run')continue;
+ run("act.run({dataset:{id:agenda().todo[0].r.id}})");
+ if(s==='lift'||s==='leg'||s==='breaklift'){run("db.active.cur=0;go('workout')");await new Promise(r=>setTimeout(r,500));run("document.querySelector('[data-act=why]')?.click()")}
+ if(s==='summary'){run("db.active.start=new Date(Date.now()-52*6e4).toISOString();db.active.ex.forEach((x,j)=>{x.sets=[1,2,3].map(()=>({w:[205,150,125,155,20,65][j],r:+x.t.r.match(/\\d+$/)[0]}));x.skip=1});act.finish()")}
+ }document.title='ready'})();
+</script>
