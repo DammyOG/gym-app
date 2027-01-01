@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><main id="app"></main><dialog id="sheet"></dialog><script>
+const Q=new URLSearchParams(location.search),mem={};
+Object.defineProperty(window,'localStorage',{value:{getItem:k=>mem[k]??null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}}});
+Object.defineProperty(window,'indexedDB',{value:{open(){const r={};setTimeout(()=>r.onerror?.(),0);return r}}});
+if(navigator.serviceWorker)Object.defineProperty(navigator,'serviceWorker',{value:{register:async()=>({}),addEventListener(){},ready:new Promise(()=>{})}});
+const kb=+Q.get('kb')||0,pan=+Q.get('pan')||0,vv=new EventTarget();Object.assign(vv,{height:innerHeight,offsetTop:0,scale:1,width:innerWidth});Object.defineProperty(window,'visualViewport',{value:vv});
+window.keys=on=>{vv.height=innerHeight-(on?kb:0);vv.offsetTop=on?pan:0;vv.dispatchEvent(new Event('resize'));parent.postMessage({id:Q.get('id'),kb:on?kb:0,pan:on?pan:0},'*')};
+document.addEventListener('focusin',e=>{if(kb&&e.target.matches('textarea,input'))setTimeout(()=>keys(true),30)});document.addEventListener('focusout',()=>setTimeout(()=>keys(false),30));
+const rf=window.fetch;const acct=Q.get('ai');window.fetch=async(u,o)=>{u=String(u);if(!/^https?:/.test(u)||u.includes('githack'))return rf(u,o);const j=(s,b)=>({status:s,ok:s<300,json:async()=>b});if(u.endsWith('/data'))return j(200,{rev:1,data:null});if(u.endsWith('/watch'))return j(200,{key:false,items:[]});if(u.endsWith('/ai/say'))return new Promise(r=>setTimeout(()=>r(j(200,{say:{sore:['shoulder'],min:25,swap:[],drop:[]}})),acct==='slow'?1e7:300));if(u.endsWith('/ai/stuck'))return j(502,{});return j(404,{})};
+if(acct)mem['rep-acct']=JSON.stringify({token:'t',username:'dami',rev:1,dirty:false,at:0,err:''});
+(async()=>{const light=Q.get('theme')==='light';let css=await(await rf('style.css')).text();
+css=css.replace(/env\(safe-area-inset-top\)/g,'54px').replace(/env\(safe-area-inset-bottom\)/g,'30px').replace(/env\(safe-area-inset-\w+\)/g,'0px').replace(/\(prefers-color-scheme: light\)/g,light?'all':'not all');
+const st=document.createElement('style');st.textContent=css;document.head.append(st);
+const html=await(await rf('index.html')).text(),srcs=[...html.matchAll(/<script src="(.*?)"/g)].map(m=>m[1]);
+const load=s=>new Promise((r,j)=>{const e=document.createElement('script');e.src=s;e.onload=r;e.onerror=j;document.body.append(e)});
+await load('plan.js');const lib=new Map((await(await rf('exercises.json')).json()).map(e=>[e.id,e]));
+const now=Date.now(),day=864e5,wd=new Date().getDay(),days=[wd,(wd+2)%7,(wd+4)%7];
+const routines=buildPlan({days,exp:'intermediate',goals:['muscle'],focus:[],equip:'gym',split:'ppl',perDay:6}).map((r,i)=>({id:'r'+i,name:r.name,days:r.days,ex:r.ex.map(x=>({...x,t:{...x.t,s:/sec|min/.test(x.t.r)?x.t.s:4},n:lib.get(x.id)?.n||x.id}))}));
+let workouts=[];if(!Q.get('empty'))for(let k=18;k>=1;k--){const r=routines[(18-k)%3],base=[135,65,45,20,50,35],d=new Date(now-k*2*day);d.setHours(17,10);workouts.unshift({start:d.toISOString(),end:new Date(+d+54*6e4).toISOString(),name:r.name,rid:r.id,loc:'gym',feel:'good',ex:r.ex.map((x,j)=>({id:x.id,n:x.n,t:x.t,sets:Array.from({length:4},(_,i)=>/sec|min/.test(x.t.r)?{w:0,r:30}:{w:base[j%6]+(k<9?5:0),r:k===3&&j<2?10:9-(i>2)})}))})}
+const db={workouts,active:null,custom:[],routines:Q.get('empty')?[]:routines,profile:{exp:'intermediate',equip:'gym',kit:[]},restSec:90,saved:now};
+if(Q.get('runs')){db.runPlan={days:[0,1,2,3,4,5,6],sport:[0],lv:'some',min:15,to:30,at:new Date(now-17*day).toISOString()};db.runs=[];for(let k=1;k<18;k++){if(k%4==0)continue;const d=new Date(now-k*day);d.setHours(7,10);const m=13+k%5;db.runs.push({id:'r'+(+d),start:d.toISOString(),end:new Date(+d+m*6e4).toISOString(),sec:m*60+k,mi:+(m/10.2).toFixed(2),k:'easy',feel:'good',src:'rep'})}}
+mem.rep=JSON.stringify(db);for(const s of srcs)if(s!=='plan.js')await load(s);await new Promise(r=>setTimeout(r,400));
+window.$=s=>document.querySelector(s);window.wait=t=>new Promise(r=>setTimeout(r,t));
+window.log=(w,r)=>{const f=$('form.log');if(w!=null)f.elements.w.value=w;if(r)f.elements.r.value=r;f.requestSubmit()};
+window.begin=(m=22)=>{act.run({dataset:{id:'r0'}});db2().active.start=new Date(Date.now()-m*6e4).toISOString();render()};window.db2=()=>eval('db');
+const js=Q.get('js');if(js)try{await eval(`(async()=>{${js}})()`)}catch(e){document.title='ERR '+e.message;const p=document.createElement('pre');p.style='position:fixed;top:60px;z-index:99;background:red;color:#fff;white-space:pre-wrap';p.textContent=e.stack;document.body.append(p)}
+})();
+</script></body>
