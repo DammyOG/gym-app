@@ -435,7 +435,7 @@ function liftHero() {
   if (next && stretchedToday()) return heroCard({ cls: 'done', e: faceOf(stretchPlan()), top: `<p class="hero-tag on">${icon('check')}Stretched</p>`, h: 'Rest day' }) + nextRow(next);
   if (next) return heroCard({ cls: 'rest', e: faceOf(stretchPlan()), h: 'Rest day', sub: `Stretch<i></i><b class="num">${stretchPlan().length * 1.5 | 0}</b> min`,
     body: `<button class="btn primary big" data-act="stretch">${icon('play')}Stretch</button>` }) + nextRow(next);
-  return heroCard({ cls: 'intro', e: faceOf([{ id: 'Barbell_Deadlift' }]), h: db.quiz ? 'Finish your plan' : 'Build your week', sub: db.quiz ? `<b class="num">${QUIZ.length + 2 - db.quiz.step}</b> steps left` : 'Seven quick taps. Rep picks the exercises and the weights.',
+  return heroCard({ cls: 'intro', e: faceOf([{ id: 'Barbell_Deadlift' }]), h: db.quiz ? 'Finish your plan' : 'Build your week', sub: db.quiz ? `<b class="num">${QUIZ.length + 2 - db.quiz.step}</b> steps left` : 'A few quick taps. Rep picks the exercises and the weights.',
     body: `<button class="btn primary big" data-act="quiz">${db.quiz ? 'Keep going' : 'Plan my week'}</button>` });
 }
 // What comes after today, with a way in for anyone who wants it early.
@@ -454,7 +454,7 @@ function tiles() {
   const tile = (act, cls, ic, big, unit, small) => `<button class="tl ${cls}" data-act="${act}"${act === 'nav' ? ' data-v="history"' : ''}>${icon(ic)}<b class="num">${big}${unit ? `<small>${unit}</small>` : ''}</b><span>${small}</span></button>`;
   const t = db.runPlan ? todayRun() : null, n = streakNow(), { todo, next } = agenda();
   const run = !t ? tile('run-plan', 'run', 'shoe', 'Runs', '', 'Add them to your week') : t.done ? tile('runs', 'run on', 'check', ...(milesOf(t.ran) ? [miTxt(milesOf(t.ran)), 'mi'] : [Math.round(t.done), 'min']), 'Ran today')
-    : runHurt() ? tile('runs', 'run', 'shoe', 'Rest', '', 'No run today') : t.r ? tile('runs', 'run', 'shoe', t.r.min, 'min', t.r.opt ? 'Optional run' : RUN_KIND[t.r.k].n) : tile('runs', 'run', 'shoe', Math.round(runWeek().sum), 'min', 'Run this week');
+    : runHurt() ? tile('runs', 'run', 'shoe', 'Rest', '', 'No run today') : t.r && !runHero(t) ? tile('runs', 'run', 'shoe', t.r.min, 'min', t.r.opt ? 'Optional run' : RUN_KIND[t.r.k].n) : tile('runs', 'run', 'shoe', Math.round(runWeek().sum), 'min', 'Run this week');
   const other = t?.r && !todo.length && next && !stretchedToday() && runHero(t) ? tile('stretch', '', 'moon', stretchPlan().length * 1.5 | 0, 'min', 'Stretch')
     : tile('nav', '', 'flame', n, '', n === 1 ? 'week so far' : 'weeks in a row');
   return `<div class="tls">${run}${other}</div>`;
@@ -2442,7 +2442,7 @@ function progress(id) {
   const area = chart.length > 1 ? `<path class="area" d="M${chart[0].x},110 ${chart.map(p => `L${p.x},${p.y}`).join(' ')} L${last.x},110 Z"/>` : '';
   return `<div class="pg-card">
   <div class="pg-top"><div><h3>Progress</h3><p class="muted">Best <b class="num">${hi}</b> ${u}</p></div>
-    ${pts.length > 1 ? `<span class="delta${diff < 0 ? ' down' : ''}">${diff >= 0 ? '+' : '−'}${Math.abs(diff)} ${u}</span>` : ''}</div>
+    ${pts.length > 1 && diff ? `<span class="delta${diff < 0 ? ' down' : ''}">${diff >= 0 ? '+' : '−'}${Math.abs(diff)} ${u}</span>` : ''}</div>
   <p class="pg-read" id="pgr" aria-live="polite">${readout(last)}</p>
   <svg viewBox="0 0 320 120" class="pg" id="pg" role="img" aria-label="Best set per workout, ${pts.length} workouts, from ${vs[0]} to ${vs.at(-1)} ${u}">
     <defs><linearGradient id="pgfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
