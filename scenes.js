@@ -36,5 +36,8 @@ quizp:{js:"act.quiz();Object.assign(quiz,{days:[1,2,4,5],exp:'intermediate',goal
 swap:{js:"begin();act.swap({dataset:{i:0}})"},
 gear:{js:"act.gear()"},
 snap:{ai:1,js:"begin();act.snap()"},
+rview:{js:"act.routine({dataset:{id:'r0'}})"},
+stretch:{js:"act.stretch()"},
+cool:{js:"begin();act.cool?act.cool():act.stretch()"},
 story:{runs:1,js:"storySheet(ymOf(new Date(Date.now()-5*864e5)))"},
 };
