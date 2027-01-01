@@ -842,7 +842,7 @@ function workout() {
   <header class="bar">
     <button class="txt" data-act="discard">Discard</button>
     <div class="ttl"><small id="elapsed" class="num">${clock(a.start)}</small></div>
-    <button class="pill" data-act="finish">Finish</button>
+    ${setCount(a) ? '<button class="pill" data-act="finish">Finish</button>' : ''}
   </header>
   ${overview()}`;
 }

@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><main id="app"></main><dialog id="sheet"></dialog><script>
-{const Q=new URLSearchParams(location.search),mem={};
+document.startViewTransition=undefined;{const Q=new URLSearchParams(location.search),mem={};
 Object.defineProperty(window,'localStorage',{value:{getItem:k=>mem[k]??null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}}});
 Object.defineProperty(window,'indexedDB',{value:{open(){const r={};setTimeout(()=>r.onerror?.(),0);return r}}});
 if(navigator.serviceWorker)Object.defineProperty(navigator,'serviceWorker',{value:{register:async()=>({}),addEventListener(){},ready:new Promise(()=>{})}});
