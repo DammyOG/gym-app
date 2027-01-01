@@ -1042,6 +1042,8 @@ body:has(.stage)::before { display: none; }
 .by-hand summary::-webkit-details-marker { display: none; }
 .by-hand .btn { margin-top: 16px; }
 
+@media (max-height: 740px) { .stage { height: 168px; } .eff-row { height: 84px !important; } .set-card .num-in { grid-template-rows: 58px 50px; } }
+
 /* ---------- how hard it felt: seven bars ---------- */
 .eff-now b { display: block; font-size: 27px; font-weight: 760; line-height: 1.1; letter-spacing: -.03em; }
 .eff-now small { display: block; margin-top: 3px; color: var(--text-2); font-size: 16px; font-weight: 550; }
