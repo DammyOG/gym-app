@@ -2148,7 +2148,8 @@ function fitKeys() {
   if (up) { sheet.style.setProperty('--eye-y', `${eye.offsetTop}px`); sheet.style.setProperty('--eye-h', `${eye.height}px`) }
   if (up === was) return;
   sheet.classList.toggle('keys', up);
-  if (up) sheet.matches('.snap') ? f.scrollIntoView({ block: 'center' }) : scroller().scrollTo(0, scroller().scrollHeight);
+  if (up && sheet.matches('.snap')) f.scrollIntoView({ block: 'center' });
+  else if (up) scroller().scrollTo(0, sheet.querySelector('.ai-eg') ? 0 : scroller().scrollHeight);
   else if (scrollY !== pageY) scrollTo(0, pageY); // iOS can leave the page where the keyboard pushed it
 }
 eye?.addEventListener('resize', fitKeys);
