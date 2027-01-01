@@ -144,7 +144,7 @@ const lastTime = id => db.workouts.find(w => w.ex.some(x => x.id === id))?.ex.fi
 // Each past entry carries how that whole workout felt (sf), from the check-in after it.
 // Sessions Rep made lighter on purpose (sore, tired, small dumbbells) don't count against you, unless there is nothing else.
 const pastOf = id => {
-  const all = db.workouts.flatMap(w => w.ex.filter(x => x.id === id).map(x => (w.feel ? { ...x, sf: w.feel } : x))), full = all.filter(x => !x.ease && !x.cap && !x.light);
+  const all = db.workouts.flatMap(w => w.ex.filter(x => x.id === id).map(x => (w.feel ? { ...x, sf: effortOf(w) } : x))), full = all.filter(x => !x.ease && !x.cap && !x.light);
   return full.length ? full : all;
 };
 // How often you've done each exercise, so new plans and swaps prefer the ones you already know.
@@ -158,7 +158,7 @@ const tip = x => {
   return { ...sg, w: x.cap ? Math.min(x.cap, sg.w) : roundW(kk, sg.w * x.ease), r: x.t?.r || sg.r, dir: 'down', why: x.why || 'Lighter today.' };
 };
 const wTxt = w => (w > 0 ? `${w} lbs` : 'Bodyweight');
-const FEEL = [['easy', 'Too easy'], ['ok', 'Just right'], ['hard', 'Too hard']];
+const feltTxt = o => (effortOf(o) ? `felt ${EFFORT[effortOf(o)].t.toLowerCase()}` : '');
 const pic = (p, attrs = '') => `<img src="${p.startsWith('http') ? p : IMG + p}"${p.includes('wger.de') ? '' : ' crossorigin="anonymous"'} ${attrs}>`;
 const thumb = e => e?.i?.length
   ? pic(e.i[0], 'loading="lazy" alt=""')
@@ -188,6 +188,11 @@ const ICONS = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   chev: '<path d="M9 5l7 7-7 7"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
+  more: '<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3.4"/>',
+  next: '<path d="M6 6.5v11l8-5.5zM18 6v12"/>',
+  ache: '<circle cx="12" cy="12" r="3.4"/><path d="M12 3v2.6M12 18.4V21M3 12h2.6M18.4 12H21M5.7 5.7l1.8 1.8M16.5 16.5l1.8 1.8M18.3 5.7l-1.8 1.8M7.5 16.5l-1.8 1.8"/>',
+  moon: '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
+  pin: '<path d="M12 21s7-6.3 7-11.3A7 7 0 0 0 5 9.7C5 14.7 12 21 12 21z"/><circle cx="12" cy="9.7" r="2.6"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
@@ -545,7 +550,7 @@ function history() {
   <div class="sec-head"><h2>${selDay === today ? 'Today' : day(sel, true)}</h2></div>
   ${runs.map(runLog).join('')}
   ${list.length || runs.length ? list.map(([w, i]) => `<section class="card day-w">
-    <div class="dw-head"><div><h3>${esc(w.name || 'Workout')}</h3><p class="muted">${time(w.start)}${w.feel ? ` · felt ${FEELW.find(f => f[0] === w.feel)[1].toLowerCase()}` : ''}</p></div>
+    <div class="dw-head"><div><h3>${esc(w.name || 'Workout')}</h3><p class="muted">${time(w.start)}${w.feel ? ` · ${feltTxt(w)}` : ''}</p></div>
       <button class="icon-btn small" data-act="del-past" data-i="${i}" aria-label="Delete this workout">${icon('trash')}</button></div>
     <div class="kpis small">
       <div><b class="num">${dur(w.start, w.end)}</b><small>time</small></div>
@@ -584,7 +589,9 @@ const HOLDY = /plank|\bhold\b|wall sit|hollow|\bl-sit|dead hang|stretch/i;
 const unit = x => (/min/.test(x.t?.r) ? 'min' : /sec/.test(x.t?.r) ? 'sec' : !x.t?.r && HOLDY.test(x.n || '') ? 'sec' : 'reps');
 // goal 0 = no target (empty workout): one set marks it done, but the form stays open for more.
 const goal = x => (x.t?.s ? x.t.s + (x.more || 0) : 0);
-const isDone = x => (goal(x) ? x.sets.length >= goal(x) : x.sets.length > 0);
+// skip: you moved on before the last set, so Rep treats it as finished and doesn't bring you back.
+const isFull = x => (goal(x) ? x.sets.length >= goal(x) : x.sets.length > 0);
+const isDone = x => !!x.skip || isFull(x);
 const restLeft = () => Math.max(0, Math.ceil((db.active?.rest - Date.now()) / 1000)) || 0;
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 // The number in a timed target: "30–60 sec" → 30, "3 × 40 sec" → 40, "10–15 min" → 10.
@@ -596,7 +603,7 @@ const nextEx = i => {
 // Sets done against sets planned, for the progress bar. Untargeted exercises count what's logged (at least 1).
 const progressOf = a => {
   let done = 0, all = 0;
-  for (const x of a.ex) { const g = goal(x) || Math.max(1, x.sets.length); all += g; done += Math.min(x.sets.length, g) }
+  for (const x of a.ex) { const g = x.skip ? x.sets.length : goal(x) || Math.max(1, x.sets.length); all += g; done += Math.min(x.sets.length, g) }
   return all ? done / all : 0;
 };
 
@@ -687,100 +694,135 @@ function stepper(name, val, d, label) {
   </div></div>`;
 }
 
-function dots(x) {
+// One bar per exercise, filled as its sets go in.
+const segs = (a, at = -1) => `<div class="segs" role="progressbar" aria-label="Workout progress" aria-valuenow="${Math.round(progressOf(a) * 100)}">${a.ex.map((x, j) => {
   const g = goal(x) || Math.max(1, x.sets.length);
-  return `<span class="dots" aria-hidden="true">${Array.from({ length: Math.min(g, 8) }, (_, j) => `<i${j < x.sets.length ? ' class="on"' : ''}></i>`).join('')}</span>`;
-}
+  return `<i${j === at ? ' class="at"' : ''}><b style="width:${isDone(x) ? 100 : x.sets.length / g * 100}%"></b></i>`;
+}).join('')}</div>`;
+// The start and end of the movement, one fading into the other.
+const moves = e => `<div class="moves">${e?.i?.length ? pic(e.i[0], 'alt=""') + (e.i[1] ? pic(e.i[1], 'class="b" alt=""') : '') : `<span>${icon('library')}</span>`}</div>`;
+const planTxt = x => (goal(x) ? `${goal(x)} × ${x.t.r}` : x.t?.r || '');
 
 function overview() {
-  const a = db.active, n = a.ex.findIndex(x => !isDone(x));
-  if (!a.ex.length) return `<div class="empty-card center">${icon('library', 'ic big')}<p>Add your first exercise to start logging sets.</p>
+  const a = db.active, n = a.ex.findIndex(x => !isDone(x)), any = setCount(a) > 0;
+  if (!a.ex.length) return `<div class="empty-card center">${icon('library', 'ic big')}<p>Add your first exercise</p>
     <button class="btn primary" data-act="pick">${icon('plus')}Add exercises</button></div>`;
+  const todo = a.ex.map((x, j) => [x, j]).filter(([x]) => !isDone(x)), over = a.ex.map((x, j) => [x, j]).filter(([x]) => isDone(x));
+  const meta = x => [x.sets.length ? `${x.sets.length} of ${goal(x) || x.sets.length} sets` : planTxt(x), !x.sets.length && tip(x)?.w ? `${tip(x).w} lbs` : ''].filter(Boolean).join(' · ');
+  const was = x => (x.was ? `<small class="was">${icon('swap')}For ${esc(x.was)}</small>` : '');
   return `
-  ${locBar(a)}
-  ${sayBar(a)}
-  ${setCount(a) ? '' : soreAsk(a) + startNote(a)}
-  <ul class="ex-list">${a.ex.map((x, j) => `<li class="${x.sets.length ? '' : 'can-swap'}"><button class="ex-card${j === n ? ' next' : ''}${isDone(x) ? ' done' : ''}" data-act="cur" data-i="${j}">
+  <h1 class="large wo-h">${esc(a.name || 'Workout')}</h1>
+  <p class="wo-sub">${plural(a.ex.length, 'exercise')} · ${estMin(a.ex)} min</p>
+  ${segs(a)}
+  ${any && isPlain(a.say) ? '' : sayBar(a)}
+  ${any ? '' : soreAsk(a) + startNote(a)}
+  ${n >= 0 ? `<button class="up-card" data-act="cur" data-i="${n}">${moves(find(a.ex[n].id))}<span class="up-txt"><small>${any ? 'Next' : 'First'}</small><b>${esc(nice(a.ex[n].n))}</b><span>${esc(meta(a.ex[n]))}</span>${was(a.ex[n])}</span></button>` : ''}
+  <ul class="ex-list">${todo.filter(([, j]) => j !== n).map(([x, j]) => `<li><button class="ex-card" data-act="cur" data-i="${j}">
     <span class="thumb">${thumb(find(x.id))}</span>
-    <span class="ex-main"><b>${esc(x.n)}</b>
-      <small>${[goal(x) ? `${x.sets.length} of ${goal(x)} sets · ${esc(x.t.r)}${unit(x) === 'reps' ? ' reps' : ''}` : x.sets.length ? plural(x.sets.length, 'set') : 'No sets yet',
-        !x.sets.length && tip(x)?.w ? `${tip(x).w} lbs` : ''].filter(Boolean).join(' · ')}</small>
-      ${x.was ? `<small class="was">${icon('swap')}Instead of ${esc(x.was)}</small>` : ''}
-      ${dots(x)}</span>
-    ${isDone(x) ? `<span class="tick on" aria-label="Done">${icon('check')}</span>` : j === n ? '<span class="up-next">Next</span>' : `<span class="tick" aria-label="Not done"></span>`}
-  </button>${x.sets.length ? '' : `<button class="swap-btn${gearNote(x.id) || x.off ? ' warn' : ''}" data-act="swap" data-i="${j}" aria-label="Swap ${esc(x.n)}">${icon('swap')}</button>`}</li>`).join('')}</ul>
-  <button class="dash-btn" data-act="pick">${icon('plus')}Add exercises</button>
+    <span class="ex-main"><b>${esc(nice(x.n))}</b><small>${esc(meta(x))}</small>${was(x)}</span></button>
+    ${x.sets.length ? '' : `<button class="swap-btn${gearNote(x.id) || x.off ? ' warn' : ''}" data-act="swap" data-i="${j}" aria-label="Swap ${esc(x.n)}">${icon('swap')}</button>`}</li>`).join('')}</ul>
+  ${over.length ? `<details class="over"${n < 0 || overOpen ? ' open' : ''}><summary>${icon('check')}<b>${over.filter(([x]) => x.sets.length).length} done</b>${over.some(([x]) => !x.sets.length) ? `<span>${over.filter(([x]) => !x.sets.length).length} skipped</span>` : ''}${icon('chev', 'ic chev')}</summary>
+    <ul class="ex-list">${over.map(([x, j]) => `<li><button class="ex-card done" data-act="cur" data-i="${j}"><span class="thumb">${thumb(find(x.id))}</span>
+      <span class="ex-main"><b>${esc(nice(x.n))}</b><small>${x.sets.length ? plural(x.sets.length, 'set') : 'Skipped'}</small></span></button></li>`).join('')}</ul></details>` : ''}
+  <div class="wo-tools"><button class="chip-btn" data-act="pick">${icon('plus')}Add</button>${any && canSay(a) ? `<button class="chip-btn" data-act="say">${icon('chat')}Tell Rep</button>` : ''}</div>
   <div class="foot-bar">${a.rest ? restDock() : ''}
     ${n < 0
       ? `<button class="btn primary big" data-act="finish">${icon('check')}Finish workout</button>`
-      : `<button class="btn primary big" data-act="cur" data-i="${n}">${icon('play')}<span class="lbl">${setCount(a) ? 'Continue' : 'Start'} with ${esc(a.ex[n].n)}</span></button>`}
+      : `<button class="btn primary big" data-act="cur" data-i="${n}">${icon('play')}${any ? 'Continue' : 'Start'}</button>`}
   </div>`;
 }
+let overOpen = false; // is the list of finished exercises open?
+
+// --- the effort scale ---
+// Seven bars, easiest to hardest. Tap one, or slide across and let go. what: 'set' or 'day', which meaning to show.
+function effort(actName, n, what, q, attrs = '', after = '') {
+  const e = EFFORT[n];
+  return `<div class="eff${n ? ' on' : ''}" style="--c:var(--e${n || 4})">
+    <p class="eff-now" aria-live="polite"><b>${e ? e.t : q}</b><small>${e ? e[what] : 'Tap or slide'}</small></p>
+    <div class="eff-row" role="group" aria-label="${esc(q)}">${EFFORT.slice(1).map((o, i) =>
+      `<button type="button" data-act="${actName}" ${attrs} data-v="${i + 1}" data-t="${o.t}" data-s="${esc(o[what])}" style="--h:${34 + i * 11}%;--k:var(--e${i + 1})" aria-pressed="${n === i + 1}" aria-label="${o.t}. ${esc(o[what])}"><i></i></button>`).join('')}</div>
+    <div class="eff-ends" aria-hidden="true"><span>Easy</span><span>Just right</span><span>Hard</span></div>
+    ${after}</div>`;
+}
+// What the rating of the last set changes: the next set, or the next time once this is the last one.
+function effLine(x, i) {
+  const ls = x.sets.at(-1), e = find(x.id);
+  if (!effortOf(ls)) return '';
+  if (!isFull(x) || !goal(x)) { const nx = adjust(ls, effortOf(ls), e); return ['Next set', nx.w, nx.r] }
+  if (isFix(x.id) || x.ease || x.cap || x.light) return '';
+  const sg = suggest(x, e, [x, ...pastOf(x.id)], db.profile);
+  return sg ? ['Next time', sg.w, sg.r] : '';
+}
+document.addEventListener('toggle', e => { if (e.target.matches?.('.over')) overOpen = e.target.open }, true);
+let rate = null; // { i, n, off }: show the scale for set n again, or (off) put it away unrated
+
+const diffTxt = (w, r, from) => {
+  const d = w - (from.w || 0), k = r - from.r;
+  return d ? `${d > 0 ? 'Up' : 'Down'} ${Math.abs(d)} lbs` : k ? `${Math.abs(k)} ${k > 0 ? 'more' : 'fewer'} rep${Math.abs(k) > 1 ? 's' : ''}` : 'Same again';
+};
 
 function step(x, i) {
-  const a = db.active, prev = lastTime(x.id), u = unit(x), c = x.sets.length, e = find(x.id);
-  const rows = goal(x) ? Math.max(goal(x), c) : c + 1, done = goal(x) && c >= goal(x);
-  // Next set's starting numbers: the last set, moved a step if you rated it; else today's suggestion.
-  const sg = u === 'reps' ? tip(x) : null, ls = x.sets.at(-1);
-  const seed = ls ? adjust(ls, ls.f, e)
+  const a = db.active, prev = lastTime(x.id), u = unit(x), c = x.sets.length, e = find(x.id), reps = u === 'reps';
+  const g = goal(x), full = g ? c >= g : false, rows = g ? Math.max(g, c) : c + 1;
+  // Next set's starting numbers: the last set, moved by how it felt; else today's suggestion.
+  const sg = reps ? tip(x) : null, ls = x.sets.at(-1), lv = effortOf(ls);
+  const seed = ls ? adjust(ls, lv, e)
     : sg ? { w: sg.w || '', r: parseInt(sg.r) || '' }
-    : prev?.sets[c] || prev?.sets.at(-1) || { w: '', r: u === 'reps' ? parseInt(x.t?.r) || '' : timedNum(x.t?.r) };
-  const prevTxt = j => (prev?.sets[j] ? `${lbs(prev.sets[j].w)} × ${prev.sets[j].r}` : '—');
-  const n = nextEx(i), strong = done || (!goal(x) && c);
+    : prev?.sets[c] || prev?.sets.at(-1) || { w: '', r: reps ? parseInt(x.t?.r) || '' : timedNum(x.t?.r) };
+  // After each set, one question while you rest: how was it? Then the next set.
+  const mine = rate?.i === i && rate.n === c, asking = reps && c > 0 && (full || (mine ? !rate.off : !lv && !!a.rest));
+  const n = nextEx(i), end = full, old = prev?.sets[c] || prev?.sets.at(-1);
+  const pip = (_, j) => {
+    const t = x.sets[j], k = effortOf(t);
+    return t ? `<li><button data-act="rm-set" data-i="${i}" data-j="${j}"${k ? ` style="--k:var(--e${k})"` : ''} class="${flash?.[0] === i && flash[1] === j ? 'new' : ''}" aria-label="Set ${j + 1}: ${lbs(t.w)} by ${t.r}${k ? `, ${EFFORT[k].t}` : ''}. Tap to remove."><b class="num">${t.w > 0 ? `${t.w}<i>×</i>` : ''}${t.r}</b></button></li>`
+      : `<li class="${j === c ? 'at' : ''}"><span class="num">${j + 1}</span></li>`;
+  };
+  const why = [x.why, sg && !c ? sg.why : '', c ? '' : goalNote(x)].filter(Boolean);
+  const line = asking ? effLine(x, i) : '';
+  const head = c
+    ? lv ? `<button class="from" data-act="rate" data-i="${i}" style="--k:var(--e${lv})"><i></i>${EFFORT[lv].t}</button><span class="muted">${diffTxt(seed.w, seed.r, ls)}</span>`
+      : reps ? `<button class="from" data-act="rate" data-i="${i}"><i></i>Rate set ${c}</button>` : '<span></span>'
+    : why.length ? `<button class="from why ${sg?.dir || ''}" data-act="why" aria-expanded="false" aria-controls="why">${icon(sg?.dir === 'up' ? 'up' : sg?.dir === 'down' ? 'down' : 'sparkle')}${sg && old && seed.r ? diffTxt(seed.w || 0, seed.r, old) : 'Today'}</button>` : '<span></span>';
+  const form = `<form class="log" id="logf" data-i="${i}">
+      <div class="log-h">${head}${!c && old ? `<span class="muted num">Last ${old.w > 0 ? `${old.w} × ` : ''}${old.r}</span>` : ''}</div>
+      ${!c && why.length ? `<div id="why" hidden>${why.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
+      <div class="io">${stepper('w', seed.w, 5, 'lbs')}${stepper('r', seed.r, 1, u)}</div></form>`;
+  const logBtn = `<button class="btn primary big" form="logf">${icon('check')}Log set</button>`;
+  const go1 = n < 0
+    ? `<button class="btn primary big" data-act="finish">${icon('check')}Finish workout</button>`
+    : `<button class="btn primary big" data-act="move-on" data-i="${i}"><span class="lbl">${esc(nice(a.ex[n].n))}</span>${icon('chev')}</button>`;
+  const left = g ? g - c : 0, skip = `<button class="btn secondary big skip-btn" data-act="move-on" data-i="${i}" aria-label="${c ? left ? `Skip the last ${plural(left, 'set')}` : 'Done with this' : 'Skip this exercise'}${n < 0 ? ' and finish' : `. Next: ${esc(a.ex[n].n)}`}">${icon('next')}${c ? 'Done' : 'Skip'}</button>`;
   return `
-  <div class="ex-hero">
-    <button class="ex-pic" data-act="info" data-id="${esc(x.id)}" aria-label="How to do ${esc(x.n)}">${e?.i?.length ? pic(e.i[0], 'alt=""') : thumb(e)}<span class="how">${icon('info')}How to</span></button>
-    <div class="ex-title">
-      <p class="eyebrow">Exercise ${i + 1} of ${a.ex.length}</p>
-      <h2>${esc(x.n)}</h2>
-      ${x.t ? `<p class="target">${icon('bolt')}Target ${tgt(x.t)}${u === 'reps' ? ' reps' : ''}</p>` : ''}
-    </div>
+  <div class="stage">
+    ${moves(e)}
+    <header class="stage-bar"><button class="glass" data-act="cur" aria-label="All exercises">${icon('back')}</button><span class="glass time num" id="elapsed">${clock(a.start)}</span>
+      <button class="glass" data-act="ex-more" data-i="${i}" aria-label="More for ${esc(x.n)}">${icon('more')}</button></header>
+    ${segs(a, i)}
+    <div class="stage-txt"><h2>${esc(nice(x.n))}</h2><p>${esc(planTxt(x))}${reps && x.t ? ' reps' : ''}</p></div>
   </div>
-  ${!c && (x.off || gearNote(x.id)) ? `<div class="note-card warn">${icon('swap')}<p>${x.off ? 'You said this felt off last time.' : `${gearNote(x.id)}.`}</p><button class="chip-btn" data-act="swap" data-i="${i}">${x.off ? 'Try a swap' : 'Swap it'}</button></div>` : ''}
-  ${x.why && !(sg && (x.ease || x.cap)) ? `<div class="note-card">${icon('chat')}<p>${esc(x.why)}</p></div>` : ''}
-  ${sg ? coachCard(sg) : ''}
-  ${c ? '' : goalNote(x)}
-  ${u !== 'reps' && !done ? holdCard(x, i, seed.r) : ''}
-  <div class="set-table">
-    <div class="st-head"><span>Set</span><span>Last time</span><span>${u === 'reps' ? 'lbs × reps' : `lbs × ${u}`}</span><span></span></div>
-    <ol>${Array.from({ length: rows }, (_, j) => {
-      const s = x.sets[j];
-      if (s) return `<li class="st-row logged${flash?.[0] === i && flash[1] === j ? ' new' : ''}">
-        <span class="sn">${j + 1}</span><span class="pv">${prevTxt(j)}</span>
-        <span class="val"><b class="num">${lbs(s.w)}</b>${s.w > 0 ? '<small>lbs</small>' : ''}<i>×</i><b class="num">${s.r}</b><small>${u}</small></span>
-        <button class="tick on" data-act="rm-set" data-i="${i}" data-j="${j}" aria-label="Undo set ${j + 1}">${icon('check')}</button></li>`;
-      if (j > c) return `<li class="st-row todo"><span class="sn">${j + 1}</span><span class="pv">${prevTxt(j)}</span><span class="val"></span><span class="tick"></span></li>`;
-      return `<li class="st-row cur"><form class="log" data-i="${i}">
-        <p class="log-top"><span>Set ${j + 1}${goal(x) ? ` of ${goal(x)}` : ''}</span>${prev?.sets[j] ? `<span class="muted">Last time ${prevTxt(j)}</span>` : ''}</p>
-        ${c ? feelRow(x, i) : ''}
-        <div class="io">${stepper('w', seed.w, 5, 'lbs')}${stepper('r', seed.r, 1, u)}</div>
-        <button class="btn primary big">${icon('check')}Log set</button>
-      </form></li>`;
-    }).join('')}</ol>
-  </div>
-  ${done ? `<div class="card feel-card">${feelRow(x, i)}</div>` : ''}
-  <div class="ex-tools">
-    ${done ? `<button class="chip-btn" data-act="more" data-i="${i}">${icon('plus')}Add a set</button>` : ''}
-    ${c ? '' : `<button class="chip-btn" data-act="swap" data-i="${i}">${icon('swap')}Swap</button>`}
-    ${canSay(a) ? `<button class="chip-btn" data-act="say">${icon('chat')}Tell Rep</button>` : ''}
-    <button class="chip-btn danger" data-act="rm-ex" data-i="${i}">${icon('trash')}Remove</button>
-  </div>
-  <div class="foot-bar">${a.rest ? restDock() : ''}
-    ${n < 0
-      ? `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="finish">${icon('check')}Finish workout</button>`
-      : `<button class="btn ${strong ? 'primary' : 'secondary'} big" data-act="cur" data-i="${n}"><span class="lbl">${strong ? 'Next' : 'Skip to'}: ${esc(a.ex[n].n)}</span>${icon('chev')}</button>`}
+  ${!c && (x.off || gearNote(x.id)) ? `<div class="note-card warn">${icon('swap')}<p>${x.off ? 'This felt off last time' : gearNote(x.id)}</p><button class="chip-btn" data-act="swap" data-i="${i}">Swap</button></div>` : ''}
+  <ol class="pips" style="--n:${rows}">${Array.from({ length: rows }, pip).join('')}</ol>
+  ${asking ? `<section class="card eff-card">${effort('feel', lv, 'set', full ? 'How was the last set?' : `How was set ${c}?`, `data-i="${i}"`,
+      line ? `<p class="eff-next"><span>${line[0]}</span><b class="num">${line[1] > 0 ? `${line[1]}<small>lbs</small><i>×</i>` : ''}${esc(line[2])}</b></p>` : '')}</section>`
+    : end && !reps ? '' : reps ? `<section class="card set-card">${form}</section>`
+    : `${holdCard(x, i, seed.r)}<details class="by-hand"><summary>Type it in</summary><section class="card set-card">${form}<button class="btn secondary" form="logf">Log set</button></section></details>`}
+  <div class="foot-bar${end || !reps ? '' : ' duo'}">${a.rest ? restDock() : ''}
+    ${end ? go1 : !reps ? skip : skip + (asking ? `<button class="btn secondary big" data-act="rate" data-off="1" data-i="${i}">Set ${c + 1}</button>` : logBtn)}
   </div>`;
 }
+// Everything you need now and then for one exercise.
+function exMore(i) {
+  const x = db.active.ex[i], a = db.active, prev = lastTime(x.id), c = x.sets.length;
+  const row = (act, ic, t, cls = '') => `<button class="set-row ${cls}" data-act="${act}" data-i="${i}" data-id="${esc(x.id)}"><span class="tile">${icon(ic)}</span><span><b>${t}</b></span></button>`;
+  open(`<h2>${esc(nice(x.n))}</h2>
+    ${prev ? `<p class="muted num last-sets">${day(db.workouts.find(w => w.ex.includes(prev)).start)}: ${prev.sets.map(s => `${s.w > 0 ? `${s.w} × ` : ''}${s.r}`).join(', ')}</p>` : ''}
+    <div class="menu">${find(x.id) ? row('info', 'play', 'How to do it') : ''}${c ? '' : row('swap', 'swap', 'Swap')}${c ? row('more', 'plus', 'Add a set') : ''}${canSay(a) ? row('say', 'chat', 'Tell Rep') : ''}${row('rm-ex', 'trash', 'Remove', 'danger')}</div>`, 'menu-sheet');
+}
 
-// Gym, home or quiet home for today: the routine adjusts to fit.
-function locBar(a) {
+// Where you are today, in a few words.
+function placeTxt(a) {
   const loc = a.loc || defaultLoc(), n = a.ex.filter(x => x.was).length;
-  const lines = { gym: 'Your routine as planned.', home: `Fits your home equipment${n ? `, ${plural(n, 'exercise')} swapped` : ''}.`,
-    quiet: `No jumping or stomping${n ? `, ${plural(n, 'exercise')} swapped` : ''}. Set the dumbbells down gently between sets.` };
-  const line = a.gear?.label ? `${a.gear.label}: ${a.gear.note.toLowerCase()}${n ? `, ${plural(n, 'exercise')} swapped` : ''}.` : loc === 'gym' && a.gear ? `Working around the rack${n ? `, ${plural(n, 'exercise')} swapped` : ''}.` : loc === 'gym' && !isPlain(a.say) ? 'Your usual gym.' : lines[loc];
-  return `<div class="loc-bar"><nav class="seg loc" aria-label="Where are you training today?">${LOCS.map(([v, l]) =>
-    `<button data-act="loc" data-v="${v}" aria-pressed="${v === loc && !a.gear?.label}">${l}</button>`).join('')}</nav>
-    <p class="loc-note">${line}</p></div>`;
+  return `${a.gear?.label || LOCS.find(l => l[0] === loc)[1]}${n ? `, ${n} swapped` : ''}`;
 }
 
 function coachCard(sg, label = 'Suggested today') {
@@ -792,24 +834,17 @@ function coachCard(sg, label = 'Suggested today') {
       <p>${esc(sg.why)}</p></div>
   </div>`;
 }
-// "How did that set feel?" Rating moves the next set's numbers and steers next time's suggestion.
-function feelRow(x, i) {
-  const ls = x.sets.at(-1);
-  return `<div class="feel"><span>How was set ${x.sets.length}?</span><div class="seg3" role="group" aria-label="How set ${x.sets.length} felt">${FEEL.map(([v, l]) =>
-    `<button type="button" data-act="feel" data-i="${i}" data-v="${v}" aria-pressed="${ls.f === v}">${l}</button>`).join('')}</div></div>`;
-}
-
 function workout() {
   const a = db.active, i = a.ex[a.cur] ? a.cur : null;
   if (a.rest && !restLeft()) a.rest = null;
+  if (i != null) return step(a.ex[i], i);
   return `
   <header class="bar">
-    ${i == null ? '<button class="txt" data-act="discard">Discard</button>' : `<button class="txt back" data-act="cur">${icon('back')}All</button>`}
-    <div class="ttl"><span>${a.name ? esc(a.name) : 'Workout'}</span><small id="elapsed" class="num">${clock(a.start)}</small></div>
+    <button class="txt" data-act="discard">Discard</button>
+    <div class="ttl"><small id="elapsed" class="num">${clock(a.start)}</small></div>
     <button class="pill" data-act="finish">Finish</button>
   </header>
-  <div class="prog-line"><i style="width:${progressOf(a) * 100}%"></i></div>
-  ${i == null ? overview() : step(a.ex[i], i)}`;
+  ${overview()}`;
 }
 
 function routine() {
@@ -993,29 +1028,23 @@ function quizView() {
 }
 
 // --- coaching extras: check-in, swaps, tuned sessions, suggestions ---
-const FEELW = [['easy', 'Too easy', 'I had plenty left'], ['good', 'Just right', 'Hard, but I got it done'], ['hard', 'Too hard', 'I struggled to finish']];
 let ciAt = null; // start time of the workout the open check-in is about
 const ciWorkout = () => db.workouts.find(w => w.start === ciAt);
 
 function checkin(w) {
   const lifts = w.ex.filter(x => unit(x) === 'reps');
   return `<div class="checkin">
-    <h3 class="sheet-h">${icon('sparkle')}How did the workout feel?</h3>
-    <div class="feelw" role="group" aria-label="How the workout felt">${FEELW.map(([v, l, sub]) =>
-      `<button data-act="checkin" data-v="${v}" aria-pressed="${w.feel === v}"><b>${l}</b><small>${sub}</small></button>`).join('')}</div>
+    <div class="eff-box">${effort('checkin', effortOf(w), 'day', 'How was the workout?')}</div>
     ${w.feel ? `<p class="ci-note">${icon('check')}<span>${feelNote(w)}</span></p>
-    ${lifts.length ? `<h3 class="sheet-h">Did any exercise feel off?</h3>
-    <p class="muted ci-sub">Tap any that hurt or didn't feel right. Rep suggests a swap next time.</p>
+    ${lifts.length ? `<h3 class="sheet-h">Did anything hurt?</h3>
     <div class="offs">${lifts.map(x => `<button data-act="off" data-id="${esc(x.id)}" aria-pressed="${(w.off || []).includes(x.id)}">${esc(x.n)}</button>`).join('')}</div>` : ''}` : ''}
   </div>`;
 }
 function feelNote(w) {
   const r = routineOf(w), n = tuneOf(r), was = w.tb ?? n;
-  if (w.feel === 'easy') return n > was
-    ? `Two easy ones in a row, so ${esc(r.name)} gets 1 more set on its first two lifts.`
-    : `Weights go up a step wherever every set was in range.${r ? ` If ${esc(r.name)} feels easy again next time, Rep adds a set too.` : ''}`;
-  if (w.feel === 'hard') return `Rep holds your weights next time${r ? ` and takes a set off the smaller lifts in ${esc(r.name)}` : ''}.`;
-  return 'Rep keeps building as planned.';
+  const k = effortOf(w), more = n > was ? `, and 1 more set on the first two lifts of ${esc(r.name)}` : '';
+  return ['', `Weights go up wherever you hit your reps${more}.`, `Weights go up wherever you hit your reps${more}.`, 'A couple more reps next time.', 'Right on plan.', 'Same weights once more.',
+    `Same weights next time${n < was ? ', and 1 set less on the smaller lifts' : ''}.`, `A step lighter next time${n < was ? ', and 1 set less on the smaller lifts' : ''}.`][k];
 }
 // Home nudge for a recent workout that hasn't had its check-in.
 function ciPrompt() {
@@ -1131,7 +1160,7 @@ function applySay(a, c) {
     } else if (row.id) {
       const same = row.id === b.id;
       next.push({ id: row.id, n: row.n, ...(row.t ? { t: row.t } : {}), sets: [], b: row.i, ...(same ? (b.off ? { off: 1 } : {}) : { was: b.n }),
-        ...(row.why ? { why: row.why } : {}), ...(row.ease ? { ease: row.ease } : {}), ...(row.cap ? { cap: row.cap } : {}) });
+        ...(a.ex.find(x => x.b === row.i)?.skip ? { skip: 1 } : {}), ...(row.why ? { why: row.why } : {}), ...(row.ease ? { ease: row.ease } : {}), ...(row.cap ? { cap: row.cap } : {}) });
     } else if (row.cause === 'gear' && !c.place) next.push({ id: b.id, n: b.n, ...(b.t ? { t: b.t } : {}), sets: [], b: row.i }); // no swap: it stays, with its warning
   }
   a.ex = next; a.say = c; a.loc = loc; a.said = sayLine(fit, c);
@@ -1177,74 +1206,77 @@ function soreAsk(a) {
 }
 function sayBar(a) {
   if (!canSay(a)) return '';
-  if (isPlain(a.say)) return `<div class="say-row"><button class="say-bar" data-act="say">${icon('chat')}<span>Sore? Short on time? Tell Rep</span></button>
-    <button class="say-bar cam" data-act="snap" aria-label="Snap the gym you are in">${icon('camera')}</button></div>`;
+  if (isPlain(a.say)) return `<button class="say-bar" data-act="say"><span class="ai-dot">${icon('sparkle')}</span><span><b>Anything different today?</b><small>${esc(placeTxt(a))}</small></span>${icon('chev', 'ic chev')}</button>`;
   const names = a.base.map(x => x.n);
   return `<button class="say-now" data-act="say"><span class="say-chips">${sayChips(a.say, names).map(([, l]) => `<i>${esc(l)}</i>`).join('')}</span>
     <small>${esc(a.said)}</small><b>Change</b></button>`;
 }
 
 const SAY_EG = ["My shoulder's sore and I only have 25 minutes", 'Hotel gym, dumbbells up to 50', 'Slept four hours, go easy on me', "Someone's camped in the rack"];
-const SAY_TAPS = [['Sore', 'sore', Object.entries(JOINTS).map(([k, v]) => [k, cap(v)])], ['Time left', 'min', [[15, '15 min'], [25, '25 min'], [35, '35 min'], [45, '45 min']]],
-  ['Where', 'place', Object.entries(PLACES).filter(([k]) => k !== 'here').map(([k, v]) => [k, v.label])], ['Today', 'more', [['tired', 'Low energy'], ['rack', 'Rack is taken']]]];
+// The four things people say most, each a tile that opens its choices. Low energy has none, so it just switches on.
+const SAY_TILES = [['sore', 'ache', 'Sore spot'], ['min', 'clock', 'Less time'], ['place', 'pin', 'Other place'], ['tired', 'moon', 'Low energy']];
+const SAY_OPTS = { sore: Object.entries(JOINTS).map(([k, v]) => ['sore', k, cap(v)]), min: [15, 25, 35, 45].map(n => ['min', n, `${n} min`]),
+  place: [...Object.entries(PLACES).filter(([k]) => k !== 'here').map(([k, v]) => ['place', k, v.label]), ['more', 'rack', 'Rack is taken']] };
 // The open sheet: c = the fields so far, msg = who read it, stop = a red-flag word was said, hit = joints named with it.
 let sayS = null, aiOff = false;
 const canAsk = () => !!acct.token && !aiOff && navigator.onLine !== false;
 function saySheet() {
-  sayS = { c: { ...emptySay(), ...structuredClone(db.active.say || {}) }, msg: '', stop: null, hit: [], n: 0 };
-  open(`<h2>What's different today?</h2>
-    <form id="say" class="say-form" autocomplete="off"><input name="q" enterkeyhint="send" maxlength="300" placeholder="Shoulder's sore, 25 minutes" aria-label="Tell Rep about today"${isPlain(sayS.c) ? ' autofocus' : ''}>
-      <button class="say-send" aria-label="Send">${icon('up')}</button></form>
-    <button class="row-card snap-row" data-act="snap"><span class="tile">${icon('camera')}</span><span><b>Snap the gym</b><small>Fit today to what this place has</small></span>${icon('chev', 'ic chev')}</button>
-    <div id="say-out">${sayOut()}</div>`, 'say');
+  sayS = { c: { ...emptySay(), ...structuredClone(db.active.say || {}) }, msg: '', stop: null, hit: [], n: 0, log: [], tab: null };
+  open(aiShell("What's different?", 'say-out', sayOut(), 'say', 'Tell Rep anything'), 'ai');
+  dockUp();
 }
 function sayOut() {
-  const a = db.active, { c, stop, hit } = sayS, names = planOf(a).map(x => x.n);
-  if (stop) return `<section class="say-stop" role="alert"><h3>${stop === 'chest' ? 'Stop now' : 'Stop here for today'}</h3>
+  const a = db.active, { c, stop, hit, tab, log } = sayS, names = planOf(a).map(x => x.n);
+  if (stop) return `${log.length ? `<p class="me">${esc(log.at(-1))}</p>` : ''}<section class="say-stop" role="alert"><h3>${stop === 'chest' ? 'Stop now' : 'Stop here for today'}</h3>
     <p>${stop === 'chest' ? "Chest pain or trouble breathing isn't something to train through. If it doesn't pass right away, call 911 or your local emergency number."
-      : "Rep won't build a workout around that. Have a doctor or physical therapist check it before you load it again. Go today if you can't move it, it looks out of place, or it feels numb."}</p>
+      : "Rep won't build a workout around that. Have a doctor or physical therapist check it before you load it again. Go today if you can't move it, it looks out of place, or it feels numb."}</p></section>
     <div class="sheet-foot two"><button class="btn secondary big" data-act="${stop === 'injury' && hit.length ? 'say-ache' : 'say-clear'}">${stop === 'injury' && hit.length ? "It's only sore" : 'Not what I meant'}</button>
-      <button class="btn primary big" data-act="say-end">End workout</button></div></section>`;
-  const got = sayChips(c, names), was = !isPlain(a.say), fit = trySay(a, c), on = (k, v) => (k === 'sore' ? c.sore.includes(v) : k === 'more' ? !!c[v] : c[k] === v);
+      <button class="btn primary big" data-act="say-end">End workout</button></div>`;
+  const got = sayChips(c, names), fit = trySay(a, c), on = (k, v) => (k === 'sore' ? c.sore.includes(v) : k === 'more' ? !!c[v] : c[k] === v);
   const changed = JSON.stringify(cleanSay(c, names.length)) !== JSON.stringify(cleanSay(a.say || emptySay(), names.length));
-  return `<p class="say-msg" role="status">${esc(sayS.msg || (got.length ? '' : 'Type it, use the mic on your keyboard, or tap below.'))}</p>
-    ${got.length ? `<div class="say-got" role="group" aria-label="What Rep heard. Tap one to take it back.">${got.map(([k, l]) => `<button data-act="say-drop" data-k="${k}" aria-label="Take back ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('')}</div>`
-      : `<div class="say-eg">${SAY_EG.map(t => `<button data-act="say-eg" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
-    ${got.length ? `<section class="card say-fit"><div class="say-top"><b>${esc(a.name || 'Workout')}</b><span class="num">${fit.min !== fit.was ? `<s>${fit.was}</s> ` : ''}${fit.min}<small> min</small></span></div>
-      <p class="muted">${esc(sayLine(fit, c))}</p>
-      <ul>${fit.rows.map(r => {
-        const sg = r.id && r.state !== 'kept' && r.state !== 'ended' ? tip({ id: r.id, n: r.n, t: r.t, ease: r.ease, cap: r.cap }) : null;
-        return `<li class="${r.state}">${r.state === 'swap' ? `<s>${esc(r.was.n)}</s>` : ''}<b>${esc(r.id ? r.n : r.was.n)}</b>
-          <span class="num">${!r.id ? '' : r.state === 'ended' ? 'Done' : r.state === 'kept' ? (r.left ? `${r.left} left` : 'Done') : r.t ? tgt(r.t) : ''}${sg?.w ? `<small>${sg.w} lbs</small>` : ''}</span>${r.why ? `<small>${esc(r.why)}</small>` : ''}</li>`;
-      }).join('')}</ul>
-      ${fit.cut ? `<p class="ci-note">${icon('history')}<span>${esc(fit.cut.was.n)} joins your next workout, unless that one trains the same muscle.</span></p>` : ''}</section>` : ''}
-    <details class="say-taps"${sayS.taps ? ' open' : ''}><summary>Tap it instead</summary>${SAY_TAPS.map(([h, k, o]) => `<h3 class="sheet-h">${h}</h3><div class="offs plain">${o.map(([v, l]) =>
-      `<button data-act="say-tap" data-k="${k}" data-v="${v}" aria-pressed="${on(k, v)}">${l}</button>`).join('')}</div>`).join('')}</details>
-    ${canAsk() ? '<p class="fine">You are signed in, so Claude reads your words too. They go to the Rep server with today\'s exercise names, and nothing else.</p>' : ''}
+  const lit = { sore: c.sore.length, min: c.min, place: c.place || c.rack, tired: c.tired };
+  const tiles = `<div class="ai-tiles${got.length || log.length ? ' slim' : ''}">${SAY_TILES.map(([k, ic, l]) => `<button ${k === 'tired' ? 'data-act="say-tap" data-k="more" data-v="tired"' : `data-act="say-tab" data-k="${k}" aria-expanded="${tab === k}"`} aria-pressed="${!!lit[k]}">${icon(ic)}<b>${l}</b></button>`).join('')}</div>
+    ${tab ? `<div class="ai-opts">${SAY_OPTS[tab].map(([k, v, l]) => `<button data-act="say-tap" data-k="${k}" data-v="${v}" aria-pressed="${on(k, v)}">${l}</button>`).join('')}${tab === 'place' ? `<button class="cam" data-act="snap">${icon('camera')}Snap this gym</button>` : ''}</div>` : ''}`;
+  const moved = fit.rows.filter(r => !['same', 'kept'].includes(r.state)), still = fit.rows.length - moved.length;
+  return `${got.length ? '' : tiles}
+    ${got.length || log.length ? '' : `<div class="ai-eg"><small>Or say it like</small>${SAY_EG.map(t => `<button data-act="say-eg" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
+    ${log.map(t => `<p class="me">${esc(t)}</p>`).join('')}
+    ${aiMsg(sayS.msg, sayS.busy)}
+    ${got.length ? `<div class="say-got" role="group" aria-label="What Rep heard. Tap one to take it back.">${got.map(([k, l]) => `<button data-act="say-drop" data-k="${k}" aria-label="Take back ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('')}</div>
+    <section class="say-fit"><div class="say-top"><b>${esc(a.name || 'Workout')}</b><span class="num">${fit.min !== fit.was ? `<s>${fit.was}</s>` : ''}${fit.min}<small>min</small></span></div>
+      ${moved.length ? `<ul>${moved.map(r => {
+        const sg = r.id && r.state !== 'ended' ? tip({ id: r.id, n: r.n, t: r.t, ease: r.ease, cap: r.cap }) : null;
+        return `<li class="${r.state}"><span class="thumb">${thumb(find(r.id || r.was.id))}</span><span class="ex-main"><b>${esc(nice(r.id ? r.n : r.was.n))}</b><small>${r.state === 'out' ? 'Left out' : r.state === 'ended' ? 'Done for today' : r.state === 'swap' ? `For ${esc(nice(r.was.n))}` : ''}</small></span>
+          <span class="num">${!r.id || r.state === 'ended' ? '' : r.t ? tgt(r.t) : ''}${sg?.w && r.state !== 'out' ? `<small>${sg.w} lbs</small>` : ''}</span>${r.why ? `<details><summary aria-label="Why">${icon('info')}</summary><p>${esc(r.why)}</p></details>` : ''}</li>`;
+      }).join('')}</ul>` : `<p class="muted">${esc(sayLine(fit, c))}</p>`}
+      ${moved.length && still ? `<p class="still">${icon('check')}${still} stay as planned</p>` : ''}
+      ${fit.cut ? `<p class="still">${icon('history')}${esc(fit.cut.was.n)} moves to next time</p>` : ''}</section>${tiles}` : ''}
+    ${canAsk() && !got.length && !log.length ? `<p class="fine">Claude reads what you type, with today's exercise names and nothing else.</p>` : ''}
     ${changed || got.length ? `<div class="sheet-foot${got.length ? ' two' : ''}">${got.length ? '<button class="btn secondary big" data-act="say-clear">Undo all</button>' : ''}
-      <button class="btn primary big" data-act="${changed ? 'say-use' : 'close'}">${changed ? (got.length ? 'Use this workout' : 'Back to my plan') : 'Keep it'}</button></div>` : was ? '' : ''}`;
+      <button class="btn primary big" data-act="${changed ? 'say-use' : 'close'}">${changed ? (got.length ? 'Use this' : 'Back to my plan') : 'Keep it'}</button></div>` : ''}`;
 }
 function drawSay() {
   const el = document.getElementById('say-out');
   if (!el) return;
-  sayS.taps = !!el.querySelector('.say-taps')?.open;
-  el.innerHTML = sayOut();
+  el.innerHTML = sayOut(); dockUp();
 }
-function setSay(c) { sayS.c = c; sayS.stop = null; sayS.n++; drawSay() }
+function setSay(c) { sayS.c = c; sayS.stop = null; sayS.busy = false; sayS.n++; drawSay() }
 // The phone reads it at once. For a signed-in account with Claude switched on, Claude reads it too and has the last word.
 async function readSay(text) {
   const t = text.trim();
   if (!t || !sayS) return;
+  sayS.log = [...sayS.log, t].slice(-3); sayS.tab = null;
   const s = sayS, before = s.c, names = planOf(db.active).map(x => x.n), mine = hear(t, before, names), n = ++s.n;
   if (mine.stop) { s.stop = mine.stop; s.hit = Object.keys(JOINT_RE).filter(j => JOINT_RE[j].test(t)); s.msg = ''; return drawSay() }
   const none = JSON.stringify(cleanSay(mine, names.length)) === JSON.stringify(cleanSay(before, names.length));
   const miss = "Rep didn't catch anything to change. Try a sore spot, your minutes or where you are.";
-  s.c = mine; s.stop = null; s.msg = canAsk() ? 'Claude is reading that…' : none ? miss : 'Here is what Rep heard.'; drawSay();
+  s.c = mine; s.stop = null; s.busy = canAsk(); s.msg = s.busy ? 'Reading that…' : none ? miss : 'Here is what Rep heard.'; drawSay();
   if (!canAsk()) return;
   const { have, gym, ...now } = cleanSay(before, names.length);
   const r = await syncCall('POST', '/ai/say', { text: t, now, names }, 40000);
   if (r.status === 403) aiOff = true;                       // this account doesn't have Claude switched on
   if (s !== sayS || s.n !== n || !document.getElementById('say-out')) return; // you moved on meanwhile
+  s.busy = false;
   if (r.status === 200) {
     const got = r.body.say || {}, c = cleanSay(got.place === 'here' ? { ...got, have, gym } : got, names.length);
     if (c.stop) { s.stop = c.stop; s.hit = Object.keys(JOINT_RE).filter(j => JOINT_RE[j].test(t)) }
@@ -1414,8 +1446,7 @@ function runForm(r, mode) {
       <p class="run-pace" id="runpace" aria-live="polite">${runPaceTxt(r.sec, r.mi)}</p>
       ${mode === 'end' ? '' : `<label class="field"><span>When</span><input class="when-in" type="datetime-local" name="at" value="${localInput(r.start)}" max="${localInput(Date.now())}" required></label>`}
       <p class="acct-msg" id="run-msg" role="alert" hidden></p>
-      <h3 class="sheet-h">How did it feel?</h3>
-      <div class="feelw" role="group" aria-label="How the run felt">${FEELW.map(([v, l]) => `<button type="button" data-act="run-feel" data-v="${v}" aria-pressed="${r.feel === v}"><b>${l}</b></button>`).join('')}</div>
+      <div id="run-eff" class="eff-box">${effort('run-feel', effortOf(r), 'day', 'How did it feel?')}</div>
       <div class="offs run-off"><button type="button" data-act="run-ouch" aria-pressed="${!!r.hurt}">Something hurt</button></div>
       <div class="sheet-foot"><button class="btn primary big">Save run</button></div>
     </form>`);
@@ -1446,7 +1477,7 @@ function runKpis(r) {
   return `<div class="kpis small run"><div><b class="num">${r.mi ? miTxt(r.mi) : '–'}</b><small>miles</small></div><div><b class="num">${runClock(r.sec)}</b><small>time</small></div>
     <div><b class="num">${paceOf(r.sec, r.mi) || '–'}</b><small>a mile</small></div></div>`;
 }
-const runLog = r => `<section class="card day-w run"><div class="dw-head"><div><h3>${RUN_KIND[r.k]?.n || 'Run'}</h3><p class="muted">${[time(r.start), r.feel ? `felt ${FEELW.find(f => f[0] === r.feel)[1].toLowerCase()}` : '', RUN_SRC[r.src]].filter(Boolean).join(' · ')}</p></div>
+const runLog = r => `<section class="card day-w run"><div class="dw-head"><div><h3>${RUN_KIND[r.k]?.n || 'Run'}</h3><p class="muted">${[time(r.start), feltTxt(r), RUN_SRC[r.src]].filter(Boolean).join(' · ')}</p></div>
     <button class="icon-btn small" data-act="run-info" data-id="${esc(r.id)}" aria-label="Open this run">${icon('chev')}</button></div>${runKpis(r)}${beatLine(r)}</section>`;
 function runInfo(id) {
   const r = db.runs.find(r => r.id === id);
@@ -1521,9 +1552,9 @@ const runActs = {
     db.runs = db.runs.filter(r => r.id !== id); save(); render(); toast('Run deleted');
   },
   'run-feel'(b) {
-    const on = runEdit.r.feel === b.dataset.v;
-    if (on) delete runEdit.r.feel; else runEdit.r.feel = b.dataset.v;
-    b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', !on && x === b));
+    const r = runEdit.r, n = +b.dataset.v;
+    if (effortOf(r) === n) { delete r.feel; delete r.fl } else { r.feel = wordOf(n, 'good'); r.fl = n }
+    document.getElementById('run-eff').innerHTML = effort('run-feel', effortOf(r), 'day', 'How did it feel?');
   },
   'run-ouch'(b) { if (runEdit.r.hurt) delete runEdit.r.hurt; else runEdit.r.hurt = 1; b.setAttribute('aria-pressed', !!runEdit.r.hurt) },
   'run-fine'() { db.runOk = new Date().toISOString(); save(); render() },
@@ -1715,11 +1746,12 @@ const toldNow = () => (db.told && Date.now() - new Date(db.told.at) < 30 * 864e5
 const caseOf = (s, told) => solve(s, db.workouts, find, told, { sore: db.sore, past: (db.fixes || []).filter(f => f.id === s.id) });
 function stuckSheet(id) {
   const s = stuckNow().find(s => s.id === id);
-  stuckS = { id, s, told: toldNow(), pick: null, story: '', n: 0, msg: '' };
-  open(`<div id="stuck">${stuckBody()}</div>`, 'say');
+  stuckS = { id, s, told: toldNow(), pick: null, story: '', n: 0, msg: '', said: '' };
+  open(aiShell(s && !isFix(id) ? nice(s.n) : 'Stuck lift', 'stuck', stuckBody(), 'stuckf', "Anything Rep can't see?"), 'ai');
+  dockUp();
   if (s && !isFix(id)) askStuck('');
 }
-const drawStuck = () => { const el = document.getElementById('stuck'); if (el && stuckS) { const q = el.querySelector('input')?.value || ''; el.innerHTML = stuckBody(); const i = el.querySelector('input'); if (i) i.value = q } };
+const drawStuck = () => { const el = document.getElementById('stuck'); if (el && stuckS) { el.innerHTML = stuckBody(); dockUp() } };
 const stepsRow = (f, now = -1) => `<ol class="case-steps">${f.steps.map((s, i) => `<li class="${i < now ? 'done' : i === now ? 'now' : ''}"><small>Week ${i + 1}</small><b class="num">${s.w}</b><span>${s.s} × ${s.r}</span></li>`).join('')}</ol>`;
 const notesOf = f => f.notes.map(n => (n === 'add' ? `${find(f.add.id)?.n || 'A helper lift'} is back, ${f.add.s} sets on the same day.` : n).replace(/ × /g, '\u00a0×\u00a0'));
 // Best weight of every session, with the stuck stretch marked.
@@ -1735,29 +1767,27 @@ function stuckBody() {
   const { id, s, told, story, msg, stop } = stuckS;
   if (isFix(id)) {
     const f = db.fix, { i, light } = fixNow(), st = f.steps[i] || f.steps.at(-1);
-    return `<p class="eyebrow">Four-week fix</p><h2>${esc(nice(f.n))}</h2><p class="muted">${light && f.twice ? `Next: a lighter day at ${st.lw} lbs × ${st.r}.` : `Next: ${st.w} lbs × ${st.r}.`} Rep has it ready in your workout.</p>
+    return `<i class="no-ask" hidden></i><p class="eyebrow">Four-week fix</p><h2>${esc(nice(f.n))}</h2><p class="muted">${light && f.twice ? `Next: a lighter day at ${st.lw} lbs × ${st.r}.` : `Next: ${st.w} lbs × ${st.r}.`} Rep has it ready in your workout.</p>
       ${stepsRow(f, i)}<ul class="case-notes">${notesOf(f).map(n => `<li>${icon('check')}${esc(n)}</li>`).join('')}</ul>
       <p class="fine">Your best is ${f.rec.w} × ${f.rec.r}. A week moves on when you do its session, so a missed one just waits.</p>
       <div class="sheet-foot two"><button class="btn secondary big" data-act="fix-stop">Stop the fix</button><button class="btn primary big" data-act="close">Done</button></div>`;
   }
-  if (!s) return `<h2>Not stuck</h2><p class="muted">This lift has moved lately, or there isn't enough to go on yet.</p><div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>`;
+  if (!s) return `<i class="no-ask" hidden></i><h2>Not stuck</h2><p class="muted">This lift has moved lately, or there isn't enough to go on yet.</p><div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>`;
   if (stop) return `<section class="say-stop" role="alert"><h3>${stop === 'chest' ? 'Stop training for now' : 'Get that looked at first'}</h3><p>${stop === 'chest' ? "Chest pain or trouble breathing isn't something to train through. If you have it now and it doesn't pass right away, call 911 or your local emergency number."
     : "Rep won't build a plan around that. Have a doctor or physical therapist check it before you load it again."}</p>
     <div class="sheet-foot two"><button class="btn secondary big" data-act="stuck-back">Not what I meant</button><button class="btn primary big" data-act="close">OK</button></div></section>`;
   const { hits, clear } = caseOf(s, told), lead = hits.find(h => h.k === stuckS.pick) || hits.find(h => h.k === stuckS.lead) || hits[0], rest = hits.filter(h => h !== lead);
   const f = fixFor(s, hits, find(id), lead.k), hurt = lead.k === 'sore' || !f, seg = (k, q, o) => `<div class="case-q"><span>${q}</span><div class="seg2" role="group" aria-label="${q}">${o.map(([v, l]) => `<button data-act="stuck-told" data-k="${k}" data-v="${v}" aria-pressed="${told[k] === v}">${l}</button>`).join('')}</div></div>`;
-  return `<p class="eyebrow">Stuck for ${wks(s.days)}</p><h2>${esc(nice(s.n))}</h2>
-    ${caseChart(s)}
+  return `${caseChart(s)}
+    ${stuckS.said ? `<p class="me">${esc(stuckS.said)}</p>` : ''}${aiMsg(msg, stuckS.busy)}
     <section class="case-lead"><small>${lead.k === 'same' && hits.length === 1 ? 'What Rep sees' : 'Most likely'}</small><h3>${esc(lead.t)}</h3>
       ${lead.u && lead.a != null ? `<div class="case-ab"><span><b class="num">${esc(lead.a)}</b></span>${icon('chev')}<span class="to"><b class="num">${esc(lead.b)}</b></span><small>${esc(lead.u)}</small></div>` : ''}
       <p>${esc(lead.d)}</p>${lead.tried ? '<p>You already tried a fix for this one.</p>' : ''}
       ${story && !stuckS.pick ? `<p class="case-story">${icon('sparkle')}<span>${esc(story)}</span></p>` : ''}</section>
-    <p class="say-msg" role="status">${esc(msg)}</p>
     ${hurt ? '' : `<h3 class="sheet-h">Your four-week fix</h3>${stepsRow(f)}<ul class="case-notes">${notesOf(f).map(n => `<li>${icon('check')}${esc(n)}</li>`).join('')}</ul>`}
-    ${rest.length ? `<h3 class="sheet-h">Also found</h3>${hurt ? '' : '<p class="case-hint">Tap one to build the fix around it instead.</p>'}<div class="case-list">${rest.map(h => `<button data-act="stuck-pick" data-k="${h.k}"${hurt ? ' disabled' : ''}><b>${esc(h.t)}</b><span>${esc(h.d)}</span></button>`).join('')}</div>` : ''}
-    ${seg('sleep', 'Sleeping enough?', [['fine', 'Yes'], ['short', 'Not lately']])}${seg('food', 'Eating enough?', [['enough', 'Yes'], ['less', 'Eating less']])}
+    ${rest.length ? `<details class="say-taps"><summary>${plural(rest.length, 'other clue')}</summary><div class="case-list">${rest.map(h => `<button data-act="stuck-pick" data-k="${h.k}"${hurt ? ' disabled' : ''}><b>${esc(h.t)}</b><span>${esc(h.d)}</span></button>`).join('')}</div></details>` : ''}
+    <div class="case-qs">${seg('sleep', 'Sleeping enough?', [['fine', 'Yes'], ['short', 'Not lately']])}${seg('food', 'Eating enough?', [['enough', 'Yes'], ['less', 'Eating less']])}</div>
     ${clear.length ? `<details class="say-taps"><summary>Ruled out: ${clear.length}</summary><ul class="case-clear">${clear.map(c => `<li>${icon('check')}<span><b>${esc(c.t)}</b> ${esc(c.d)}</span></li>`).join('')}</ul></details>` : ''}
-    <form id="stuckf" class="say-form" autocomplete="off"><input name="q" enterkeyhint="send" maxlength="300" placeholder="Anything Rep can't see?" aria-label="Tell Rep what it can't see in your log"><button class="say-send" aria-label="Send">${icon('up')}</button></form>
     ${hurt ? `<h3 class="sheet-h">Let it settle first</h3><p>No fix while it hurts. Swap this lift for one that feels fine, and tell Rep it's sore at the start of a workout. If it lasts more than a week or two, see a doctor or physical therapist.</p>
       <div class="sheet-foot"><button class="btn primary big" data-act="stuck-hush">Got it</button></div>`
     : `
@@ -1776,17 +1806,18 @@ async function askStuck(text) {
     if (sore.length) { S.told.sore = sore; found = true }
     if (/\b(cut(ting)?|diet(ing)?|deficit|los(e|ing) weight|eating (less|light)|not eating|skipping meals|fasting|ramadan)\b/i.test(t)) { S.told.food = 'less'; found = true }
     if (h.tired || /\b(sleep(ing)? (badly|poorly|less|\d)|not sleeping|insomnia|new ?born|night shifts?|exams?|finals)\b/i.test(t)) { S.told.sleep = 'short'; found = true }
-    S.pick = null; S.story = '';
+    S.pick = null; S.story = ''; S.said = t;
     S.msg = canAsk() ? '' : found ? 'Added to the case.' : "Rep can't use that one yet. It listens for sore spots, sleep and food.";
   }
   if (!canAsk()) return drawStuck();
   const { hits, clear } = caseOf(S.s, S.told), key = JSON.stringify([S.id, S.s.last.t, hits.map(h => h.k + (h.b ?? '')), t]);
   if (!t && db.case?.key === key) { S.story = db.case.story; S.lead = db.case.lead; return drawStuck() }
-  S.msg = 'Claude is looking at the case…'; drawStuck();
+  S.msg = 'Looking at your log…'; S.busy = true; drawStuck();
   const r = await syncCall('POST', '/ai/stuck', { lift: nice(S.s.n), weeks: Math.max(2, Math.round(S.s.days / 7)), best: `${S.s.rec.w} lbs for ${S.s.rec.best}`,
     clues: hits.map(({ k, t, d, tried }) => ({ k, t, d, ...(tried ? { tried: 1 } : {}) })), clear: clear.map(c => `${c.t}: ${c.d}`), note: t }, 45000);
   if (r.status === 403) aiOff = true;
   if (S !== stuckS || S.n !== n || !document.getElementById('stuck')) return;
+  S.busy = false;
   if (r.status === 200) {
     const c = r.body.case || {}, e = loads(find(S.id)), sore = (c.sore || []).filter(j => e.has(j));
     if (c.stop) { S.stop = c.stop === 'chest' ? 'chest' : 'injury'; S.msg = ''; return drawStuck() }
@@ -1841,7 +1872,7 @@ function goalIn(a) {
 function goalNote(x) {
   const g = db.goals?.[ymOf(new Date())];
   if (g?.kind !== 'lift' || g.id !== x.id || isFix(x.id)) return '';
-  return `<div class="note-card">${icon('trophy')}<p>${esc(g.t)}. This week's stop is ${stepAt(g, weekOf(Date.now()))} lbs, if today's sets feel good.</p></div>`;
+  return `${g.t}. This week's stop is ${stepAt(g, weekOf(Date.now()))} lbs, if today's sets feel good.`;
 }
 
 const HEAVY_PIC = {
@@ -2106,6 +2137,46 @@ function go(v, after) {
 }
 
 // --- sheets ---
+// The iPhone keyboard covers the bottom of the page and slides everything up behind it. While you type in one of
+// these sheets, the sheet takes exactly the part of the screen that is left, with the text box right above the keys.
+const eye = window.visualViewport;
+let pageY = 0;
+function fitKeys() {
+  const f = document.activeElement, up = !!eye && sheet.open && sheet.matches('.ai, .snap') && sheet.contains(f) && f.matches('textarea, input:not([type=file])')
+    && Math.max(document.documentElement.clientHeight, innerHeight) - eye.height * eye.scale > 120;
+  const was = sheet.classList.contains('keys');
+  if (up) { sheet.style.setProperty('--eye-y', `${eye.offsetTop}px`); sheet.style.setProperty('--eye-h', `${eye.height}px`) }
+  if (up === was) return;
+  sheet.classList.toggle('keys', up);
+  if (up) sheet.matches('.snap') ? f.scrollIntoView({ block: 'center' }) : scroller().scrollTo(0, scroller().scrollHeight);
+  else if (scrollY !== pageY) scrollTo(0, pageY); // iOS can leave the page where the keyboard pushed it
+}
+eye?.addEventListener('resize', fitKeys);
+eye?.addEventListener('scroll', fitKeys);
+sheet.addEventListener('focusin', fitKeys);
+sheet.addEventListener('focusout', () => setTimeout(fitKeys));
+const scroller = () => sheet.querySelector('.ai-body') || sheet;
+// The text box grows with what you write, up to four lines.
+const grow = q => { q.style.height = 'auto'; q.style.height = `${Math.min(q.scrollHeight, 124)}px`; q.form.classList.toggle('has', !!q.value.trim()) };
+document.addEventListener('input', e => { if (e.target.matches('.ask-in textarea')) grow(e.target) });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('.ask-in textarea')) { e.preventDefault(); e.target.form.requestSubmit() }
+});
+// What the two AI sheets share: a short title, a body that scrolls, and a text box that stays at the bottom.
+function aiShell(title, id, body, form, hint) {
+  return `<header class="ai-top"><span class="ai-dot">${icon('sparkle')}</span><h2>${esc(title)}</h2></header>
+    <div class="ai-body" id="${id}">${body}</div>
+    <div class="ai-dock"><div id="ai-btns"></div><form id="${form}" class="ask-in" autocomplete="off"><textarea name="q" rows="1" enterkeyhint="send" maxlength="300" placeholder="${esc(hint)}" aria-label="${esc(hint)}"></textarea>
+      <button class="say-send" aria-label="Send">${icon('up')}</button></form></div>`;
+}
+const aiMsg = (t, busy) => (t ? `<p class="ai-msg${busy ? ' busy' : ''}" role="status">${busy ? '<i></i><i></i><i></i>' : ''}<span>${esc(t)}</span></p>` : '<p class="ai-msg" role="status" hidden></p>');
+// Buttons drawn with the body move down next to the text box, which goes away when there is nothing to say.
+function dockUp() {
+  const d = document.getElementById('ai-btns'), b = sheet.querySelector('.ai-body'), foot = b.querySelector('.sheet-foot');
+  d.replaceChildren(...(foot ? [foot] : []));
+  d.parentElement.classList.toggle('mute', !!b.querySelector('.say-stop, .no-ask'));
+}
+
 let askDone = null; // resolves the open confirm sheet
 function open(html, cls = '') {
   if (askDone) { askDone(false); askDone = null }
@@ -2114,7 +2185,7 @@ function open(html, cls = '') {
     <div class="grab" tabindex="-1"${html.includes('autofocus') ? '' : ' autofocus'}></div>
     <button class="sheet-x icon-btn small" data-act="close" aria-label="Close">${icon('close')}</button>${html}</div>`;
   if (!sheet.open) sheet.showModal();
-  sheet.scrollTop = 0;
+  sheet.scrollTop = 0; pageY = scrollY; fitKeys();
 }
 sheet.addEventListener('click', e => e.target === sheet && sheet.close());
 sheet.addEventListener('close', () => { closeSnap(); if (storyS) { storyS = null; render() } if (askDone) { askDone(false); askDone = null } });
@@ -2130,13 +2201,14 @@ function ask(title, body, ok, danger = true) {
 // Drag down to close, but only from the top; otherwise the sheet's own content scrolls.
 let drag = null;
 sheet.addEventListener('touchstart', e => {
-  drag = sheet.scrollTop <= 0 && !e.target.closest('#pg') ? { y: e.touches[0].clientY, dy: 0 } : null;
+  drag = scroller().scrollTop <= 0 && !e.target.closest('#pg, textarea, .ai-dock, .eff-row') ? { y: e.touches[0].clientY, dy: 0 } : null;
 }, { passive: true });
 sheet.addEventListener('touchmove', e => {
   if (!drag) return;
   drag.dy = e.touches[0].clientY - drag.y;
   if (drag.dy < 0) { drag = null; sheet.style.transform = ''; return }
   e.preventDefault();
+  if (sheet.classList.contains('keys')) { if (drag.dy > 24) { drag = null; document.activeElement.blur() } return } // the first pull puts the keyboard away
   sheet.style.transform = `translateY(${drag.dy}px)`;
 }, { passive: false });
 sheet.addEventListener('touchend', () => {
@@ -2330,6 +2402,9 @@ function logSet(i, s) {
   const a = db.active, x = a.ex[i];
   const best = Math.max(bestBefore(x.id), ...x.sets.map(z => z.w), 0);
   x.sets.push(s);
+  delete x.skip; rate = null;
+  // Starting another exercise finishes the one you left part way.
+  for (const y of a.ex) if (y !== x && y.sets.length && !isDone(y)) y.skip = 1;
   flash = [i, x.sets.length - 1];
   if (best && s.w > best) toast(`New best: ${s.w} lbs`, 'pr');
   // No rest after the very last set of the workout.
@@ -2447,11 +2522,16 @@ const act = {
   },
   async 'rm-ex'(b) {
     const x = db.active.ex[b.dataset.i];
-    if (x.sets.length && !await ask(`Remove ${x.n}?`, `Its ${plural(x.sets.length, 'logged set')} will be removed too.`, 'Remove')) return;
+    if (!x.sets.length) sheet.close();
+    else if (!await ask(`Remove ${x.n}?`, `Its ${plural(x.sets.length, 'logged set')} will be removed too.`, 'Remove')) return;
     forget(db.active, x);
     db.active.ex.splice(b.dataset.i, 1); db.active.cur = null; save(); go('workout');
   },
-  'rm-set'(b) { db.active.ex[b.dataset.i].sets.splice(b.dataset.j, 1); save(); render(); toast('Set removed') },
+  async 'rm-set'(b) {
+    const x = db.active.ex[b.dataset.i], j = +b.dataset.j, t = x.sets[j];
+    if (!await ask(`Remove set ${j + 1}?`, `${t.w > 0 ? `${t.w} lbs` : 'Bodyweight'} × ${t.r}`, 'Remove set')) return;
+    x.sets.splice(j, 1); delete x.skip; rate = null; save(); render();
+  },
   cur(b) { db.active.cur = b.dataset.i == null ? null : +b.dataset.i; save(); go('workout') },
   bump(b) {
     const inp = b.parentElement.querySelector('input');
@@ -2488,16 +2568,27 @@ const act = {
     document.getElementById('restdef').textContent = mmss(db.restSec);
   },
   feel(b) {
-    const i = +b.dataset.i, x = db.active.ex[i], ls = x.sets.at(-1), v = b.dataset.v;
-    ls.f = ls.f === v ? undefined : v;
-    if (!ls.f) delete ls.f;
-    save(); render();
-    if (!ls.f) return;
-    const nx = adjust(ls, ls.f, find(x.id)), more = !isDone(x) || !goal(x);
-    if (ls.f === 'ok') toast(more ? 'Keep it there' : 'Noted for next time');
-    else toast(more ? `Next set: ${nx.w ? `${nx.w} lbs` : `${nx.r} reps`}` : 'Noted. Next time adjusts.');
+    const i = +b.dataset.i, ls = db.active.ex[i].sets.at(-1), n = +b.dataset.v;
+    if (effortOf(ls) === n) { delete ls.f; delete ls.fl } else { ls.f = wordOf(n); ls.fl = n }
+    rate = null; save(); render();
   },
-  more(b) { const x = db.active.ex[b.dataset.i]; x.more = (x.more || 0) + 1; save(); render() },
+  more(b) {
+    const x = db.active.ex[b.dataset.i];
+    if (x.skip && !isFull(x)) delete x.skip; else x.more = (x.more || 0) + 1;
+    rate = { i: +b.dataset.i, n: x.sets.length, off: true }; save(); sheet.close(); render();
+  },
+  // On to the next one. Sets you leave are skipped for good; opening the exercise again brings them back.
+  'move-on'(b) {
+    const a = db.active, i = +b.dataset.i, x = a.ex[i], n = nextEx(i);
+    if (!isDone(x)) { x.skip = 1; if (!x.sets.length) { a.rest = null; toast('Skipped') } }
+    if (a.hold?.i === i) { a.hold = null; keepAwake(false) }
+    if (n < 0) { a.cur = null; save(); return setCount(a) ? act.finish() : go('workout') }
+    a.cur = n; save(); render(); scrollTo(0, 0);
+  },
+  // Show the effort scale again for the last set, or put it away without rating.
+  rate(b) { const i = +b.dataset.i; rate = { i, n: db.active.ex[i].sets.length, off: !!b.dataset.off }; render() },
+  'ex-more'(b) { exMore(+b.dataset.i) },
+  why(b) { const p = document.getElementById('why'), on = p.hidden; p.hidden = !on; b.setAttribute('aria-expanded', on) },
   async discard() {
     if (setCount(db.active) && !await ask('Discard this workout?', "Its sets won't be saved.", 'Discard workout')) return;
     db.active = null; save(); go('home');
@@ -2513,7 +2604,7 @@ const act = {
     });
     wrapSay(a);
     fixMark(a);
-    a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, p, b, why, carry, ...x }) => x);
+    a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, p, b, why, carry, skip, ...x }) => (skip ? { ...x, skip } : x));
     for (const k of ['cur', 'rest', 'restTotal', 'base', 'gear', 'loc0', 'cut', 'soreOk']) delete a[k];
     a.end = new Date().toISOString();
     if (isStretchDay(a)) a.noCheck = true; // nothing to tune from a stretch session
@@ -2575,13 +2666,13 @@ const act = {
     const w = ciWorkout(), v = b.dataset.v;
     if (!w) return;
     const r = routineOf(w);
-    w.feel = v; delete w.noCheck;
+    w.feel = wordOf(+v, 'good'); w.fl = +v; delete w.noCheck;
     if (r) {
       // Sets change from where they were before this check-in, so changing your answer never stacks.
       db.tune ||= {};
       if (w.tb === undefined) w.tb = tuneOf(r);
       const prev = db.workouts.find(o => o !== w && sameRoutine(o, r) && o.start < w.start);
-      const n = tuneSets(w.tb, v, prev?.feel);
+      const n = tuneSets(w.tb, +v, effortOf(prev));
       if (n) db.tune[r.id] = n; else delete db.tune[r.id];
     }
     save();
@@ -2659,7 +2750,8 @@ const act = {
   },
   say() { if (!EX.length) return toast('Still loading exercises'); saySheet() },
   'say-start'(b) { act.run(b); if (db.active?.rid === b.dataset.id) act.say() },
-  'say-eg'(b) { const q = document.querySelector('#say input'); q.value = b.dataset.t; readSay(b.dataset.t) },
+  'say-eg'(b) { document.activeElement?.blur(); readSay(b.dataset.t) },
+  'say-tab'(b) { const k = b.dataset.k; sayS.tab = sayS.tab === k ? null : k; drawSay() },
   // Snap the gym: a photo or a few taps say what this place has (see gym.js).
   snap() { if (!EX.length) return toast('Still loading exercises'); snapSheet() },
   'snap-item'(b) { const k = b.dataset.k; snapS.ask = snapS.ask.filter(x => x !== k); if (!snapS.have.delete(k)) snapS.have.add(k); drawSnap() },
@@ -2682,14 +2774,15 @@ const act = {
     else if (k === 'min') { if (c.min === +v) delete c.min; else c.min = +v }
     else if (k === 'place') { const on = c.place === v; for (const x of ['place', 'dbMax', 'have', 'gym']) delete c[x]; if (!on) c.place = v }
     else if (c[v]) delete c[v]; else c[v] = true;
-    setSay(c);
+    sayS.msg = ''; setSay(c);
   },
   'say-use'() {
     const a = db.active, plain = isPlain(sayS.c);
+    if (LOCS.some(l => l[0] === sayS.c.place)) db.loc = sayS.c.place; // where you train is remembered for next time
     applySay(a, sayS.c); a.cur = null; save(); sheet.close(); go('workout');
     toast(plain ? 'Back to your plan' : 'Workout changed');
   },
-  'say-clear'() { sayS.msg = ''; document.querySelector('#say input').value = ''; setSay(emptySay()) },
+  'say-clear'() { sayS.msg = ''; sayS.log = []; setSay(emptySay()) },
   'say-ache'() { sayS.stop = null; setSay({ ...sayS.c, sore: [...new Set([...sayS.c.sore, ...sayS.hit])] }) },
   'say-end'() {
     const a = db.active;
@@ -2730,8 +2823,33 @@ const act = {
   },
 };
 
+// Sliding across the bars previews each level; letting go picks it. A plain tap stays an ordinary click.
+let slide = null, slid = 0;
+const slideTo = (row, b) => {
+  const box = row.parentElement;
+  box.classList.add('sliding');
+  row.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  box.querySelector('.eff-now').innerHTML = `<b>${b.dataset.t}</b><small>${esc(b.dataset.s)}</small>`;
+};
+const barAt = (row, x) => { const r = row.getBoundingClientRect(); return row.children[Math.min(6, Math.max(0, Math.floor((x - r.left) / r.width * 7)))] };
+document.addEventListener('pointerdown', e => { const row = e.target.closest?.('.eff-row'); slide = row && e.button === 0 ? { row, was: row.querySelector('[aria-pressed=true]'), b: null, x: e.clientX } : null });
+document.addEventListener('pointermove', e => {
+  if (!slide || (!slide.b && Math.abs(e.clientX - slide.x) < 8)) return;
+  const b = barAt(slide.row, e.clientX);
+  if (b !== slide.b) { slide.b = b; slideTo(slide.row, b); navigator.vibrate?.(5) }
+});
+document.addEventListener('pointerup', () => {
+  const s = slide; slide = null;
+  if (!s?.b) return;
+  slid = Date.now(); // some browsers send a click after this as well
+  s.row.parentElement.classList.remove('sliding');
+  if (s.b !== s.was) act[s.b.dataset.act](s.b);
+});
+document.addEventListener('pointercancel', () => { const s = slide; slide = null; if (s?.b) { s.row.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === s.was)); s.row.parentElement.classList.remove('sliding'); if (s.was) slideTo(s.row, s.was) } });
+
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
+  if (b?.closest('.eff-row') && Date.now() - slid < 400) return;
   if (b && !b.disabled) act[b.dataset.act](b);
 });
 
@@ -2754,10 +2872,11 @@ document.addEventListener('submit', e => {
     save(); go('home'); toast('Routine saved');
   } else if (f.id === 'runf') {
     saveRun(f, d);
-  } else if (f.id === 'stuckf') {
-    const q = f.elements.q, t = q.value; q.blur(); q.value = ''; if (t.trim()) askStuck(t);
-  } else if (f.id === 'say') {
-    f.elements.q.blur(); readSay(f.elements.q.value);
+  } else if (f.id === 'stuckf' || f.id === 'say') {
+    const q = f.elements.q, t = q.value.trim();
+    q.blur(); if (!t) return;
+    q.value = ''; grow(q);
+    if (f.id === 'say') readSay(t); else askStuck(t);
   } else if (f.id === 'acct') {
     const btns = f.querySelectorAll('button[name]'), msg = document.getElementById('acct-msg');
     btns.forEach(b => { b.disabled = true });
@@ -2813,7 +2932,9 @@ setInterval(() => {
     document.getElementById('restring').setAttribute('stroke-dashoffset', RING * (1 - left / a.restTotal));
   } else if (!left) {
     a.rest = null; save(); beep(); navigator.vibrate?.(300);
-    if (view === 'workout' && !sheet.open) render();
+    // A set you are typing stays as you left it: only the timer goes away.
+    if (view !== 'workout' || sheet.open) return;
+    if (document.querySelector('form.log') && !document.querySelector('.eff')) document.querySelector('.rest-dock')?.remove(); else render();
   }
 }, 1000);
 
