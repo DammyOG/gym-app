@@ -1176,7 +1176,7 @@ body:has(.stage)::before { display: none; }
 @media (prefers-reduced-motion: reduce) { .moves .b { animation: none; opacity: 0; } .ai-msg i { animation: none; } }
 
 /* --- What Rep learned: one row per change, before the first set --- */
-.learn { margin: 0 0 14px; padding: 4px 14px; border-radius: var(--r); background: var(--accent-soft); list-style: none; }
+.learn { margin: 12px 0 14px; padding: 4px 14px; border-radius: var(--r); background: var(--accent-soft); list-style: none; }
 .learn li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; }
 .learn li + li { border-top: 1px solid var(--line); }
 .learn .ic { width: 20px; height: 20px; flex: none; color: var(--accent-text); }

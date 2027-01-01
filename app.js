@@ -503,7 +503,7 @@ function stats() {
 function routineRow(r, up) {
   return `<li><button class="row-card" data-act="routine" data-id="${r.id}">
     <span class="tile day${up ? ' on' : ''}">${r.days.length ? dayName(DAYS.find(d => r.days.includes(d))) : esc(r.name.trim()[0] || 'R')}</span>
-    <span><b>${esc(r.name)}</b><small>${[up ? 'Up next' : '', r.days.length > 1 || !r.days.length ? daysText(r.days) : '', plural(r.ex.length, 'exercise'), r.ex.length ? `about ${estMin(r.ex)} min` : ''].filter(Boolean).join(' · ')}</small></span>
+    <span><b>${esc(r.name)}</b><small>${[up ? 'Up next' : '', r.days.length > 1 || !r.days.length ? daysText(r.days) : '', plural(r.ex.length, 'exercise'), r.ex.length ? `about ${estMin(planFor(r).ex)} min` : ''].filter(Boolean).join(' · ')}</small></span>
     ${icon('chev', 'ic chev')}
   </button></li>`;
 }
@@ -817,9 +817,9 @@ function step(x, i) {
   const why = [x.why, sg && !c ? sg.why : '', c ? '' : goalNote(x)].filter(Boolean);
   const line = asking ? effLine(x, i) : '';
   const head = c
-    ? lv ? `<button class="from" data-act="rate" data-i="${i}" style="--k:var(--e${lv})"><i></i>${EFFORT[lv].t}</button><span class="muted">${diffTxt(seed.w, seed.r, ls)}</span>`
-      : reps ? `<button class="from" data-act="rate" data-i="${i}"><i></i>Rate set ${c}</button>` : '<span></span>'
-    : why.length ? `<button class="from why ${sg?.dir || ''}" data-act="why" aria-expanded="false" aria-controls="why">${icon(sg?.dir === 'up' ? 'up' : sg?.dir === 'down' ? 'down' : 'sparkle')}${sg && old && seed.r ? diffTxt(seed.w || 0, seed.r, old) : 'Today'}</button>` : '<span></span>';
+    ? lv ? `<button type="button" class="from" data-act="rate" data-i="${i}" style="--k:var(--e${lv})"><i></i>${EFFORT[lv].t}</button><span class="muted">${diffTxt(seed.w, seed.r, ls)}</span>`
+      : reps ? `<button type="button" class="from" data-act="rate" data-i="${i}"><i></i>Rate set ${c}</button>` : '<span></span>'
+    : why.length ? `<button type="button" class="from why ${sg?.dir || ''}" data-act="why" aria-expanded="false" aria-controls="why">${icon(sg?.dir === 'up' ? 'up' : sg?.dir === 'down' ? 'down' : 'sparkle')}${sg && old && seed.r ? diffTxt(seed.w || 0, seed.r, old) : 'Today'}</button>` : '<span></span>';
   const form = `<form class="log" id="logf" data-i="${i}">
       <div class="log-h">${head}${!c && old ? `<span class="muted num">Last ${old.w > 0 ? `${old.w} × ` : ''}${old.r}</span>` : ''}</div>
       ${!c && why.length ? `<div id="why" hidden>${why.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
@@ -1359,7 +1359,7 @@ function runWeek() {
   const hot = db.runs[0], next = plan.findIndex((p, n) => p && !days[n].past && !days[n].done);
   if (next >= 0 && hot && ranHot(hot, top) && now - new Date(hot.start) < 8 * 864e5 && plan[next].k !== 'pick') {
     const pace = paceOf(hot.sec, hot.mi);
-    plan[next] = { ...plan[next], hot: 1, tag: pace ? `Slower than ${pace} a mile` : 'Slower than last time', why: `Your heart averaged ${hot.hr} last time. That's a hard run, not an easy one.` };
+    plan[next] = { ...plan[next], hot: 1, tag: pace ? `Slower than ${pace} a mile` : 'Slower than last time', why: `Your heart rate averaged ${hot.hr} last time. That's a hard run, not an easy one.` };
   }
   return { days, plan, lv, sum: days.reduce((s, d) => s + d.done, 0), goal: days.reduce((s, d, n) => s + (d.done || d.past ? Math.max(d.done, plan[n] && !plan[n].opt ? plan[n].min : 0) : plan[n] && !plan[n].opt ? plan[n].min : 0), 0) };
 }
