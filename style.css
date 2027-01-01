@@ -897,6 +897,7 @@ body:has(#sheet[open]) { overflow: hidden; }
 .cool-step { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .cool-step .media { width: 100%; max-height: 34dvh; margin: 0; }
 .cool-step .media img { object-fit: cover; }
+.cool-step .media.flip img { scale: -1 1; }
 .cool-step h2 { margin-top: 18px !important; font-size: 28px; font-weight: 750; line-height: 1.1; letter-spacing: -.035em; }
 .cool-step > .muted { max-width: 320px; min-height: 45px; margin-top: 6px; font-size: 16px; text-wrap: balance; }
 .cool-step .hold-ring { width: min(184px, 24dvh); height: min(184px, 24dvh); margin-top: 16px; }

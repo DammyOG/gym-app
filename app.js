@@ -1579,7 +1579,7 @@ function coolStep() {
       <div class="ttl"><span class="steps-txt num">${n + 1} of ${ks.length}</span></div><span></span></header>
     <div class="cool-bar" aria-hidden="true">${ks.map((_, j) => `<i${j < n ? ' class="on"' : j === n ? ' class="now"' : ''}></i>`).join('')}</div>
     <section class="cool-step ${ph}${coolS.left != null ? ' paused' : ''}">
-      <div class="media">${movePic(m, `alt="${esc(m.n)}"`)}</div>
+      <div class="media${s.side === 'Other' ? ' flip' : ''}">${movePic(m, `alt="${esc(m.n)}"`)}</div>
       <h2>${esc(m.n)}</h2>
       <p class="muted">${esc(m.cue)}</p>
       <div class="hold-ring" role="timer" aria-label="Time left"><svg viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="70"/>
@@ -1588,7 +1588,7 @@ function coolStep() {
       <p class="cool-side">${s.side ? `${s.side} side` : ''}</p>
     </section>
     <div class="foot-bar two"><button class="btn secondary big" data-act="cool-next">Skip</button>
-      <button class="btn primary big" data-act="cool-pause">${icon(coolS.left != null ? 'play' : 'pause')}${coolS.left != null ? 'Resume' : 'Pause'}</button></div>`;
+      <button class="btn ${coolS.left != null ? 'primary' : 'secondary'} big" data-act="cool-pause">${icon(coolS.left != null ? 'play' : 'pause')}${coolS.left != null ? 'Resume' : 'Pause'}</button></div>`;
 }
 // Time spent in the phase so far, kept when it ends or is skipped.
 function coolUse() {
