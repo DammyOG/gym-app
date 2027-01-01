@@ -30,7 +30,7 @@ const rank = id => { const i = POPULAR.indexOf(id); return i < 0 ? POPULAR.lengt
 
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
-// pickFor: where picked exercises go ('workout' or 'routine'); null means the Exercises tab is just browsing.
+// pickFor: where picked exercises go ('workout', 'routine' or 'sets'); null means the Exercises tab is just browsing.
 let EX = [], byId = new Map(), tab = 'All', query = '', flash = null, draft = null, pickFor = null, picked = [], selDay = null, quiz = null;
 const PAGE = 60; // exercise cards rendered per batch; more load as you scroll
 let shown = PAGE;
@@ -42,6 +42,7 @@ db.routines ||= [];
 db.custom ||= [];
 db.workouts ||= [];
 db.runs ||= [];
+db.watch ||= []; // workouts only the Apple Watch knows, with no sets (see watch.js)
 // The plan quiz never opens by itself; Home offers it, and an unfinished one resumes where it was left.
 // A quiz saved before the split question existed: that question comes after equipment, so later steps move one on.
 const fixQuiz = () => {
@@ -50,7 +51,9 @@ const fixQuiz = () => {
   return db.quiz || null;
 };
 quiz = fixQuiz();
-const startView = () => (db.active ? 'workout' : db.run ? 'run' : 'home');
+// Sets being added to a lift from the watch. Kept on this phone as you type, in case iOS closes Rep halfway.
+let setsD = (() => { try { return JSON.parse(localStorage.getItem('rep-sets')) } catch { return null } })();
+const startView = () => (db.active ? 'workout' : db.run ? 'run' : setsD && [...db.watch, ...db.workouts].some(w => w.id === setsD.id || w.start === setsD.id) ? 'sets' : 'home');
 let view = startView();
 let ids = idsOf(db); // what was here at the last save, so a deletion can be passed on to other devices
 
@@ -87,7 +90,7 @@ function save() {
 function adopt(copy) {
   for (const k of Object.keys(db)) delete db[k];
   Object.assign(db, copy);
-  db.routines ||= []; db.custom ||= []; db.workouts ||= []; db.runs ||= [];
+  db.routines ||= []; db.custom ||= []; db.workouts ||= []; db.runs ||= []; db.watch ||= [];
   quiz = fixQuiz(); ids = idsOf(db);
   const json = JSON.stringify(db);
   idb.put(json).catch(() => {});
@@ -103,7 +106,7 @@ function restore() {
     if ((copy.saved || 0) <= (db.saved || 0)) return;
     for (const k of Object.keys(db)) delete db[k];
     Object.assign(db, copy);
-    db.routines ||= []; db.custom ||= []; db.workouts ||= []; db.runs ||= [];
+    db.routines ||= []; db.custom ||= []; db.workouts ||= []; db.runs ||= []; db.watch ||= [];
     quiz = fixQuiz(); ids = idsOf(db);
     try { localStorage.setItem('rep', json) } catch {}
     if (view === 'home') { view = startView(); render() }
@@ -122,6 +125,8 @@ function dur(a, b = Date.now()) {
   const m = Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
+// The same in the small boxes on a History card, where "1 h 15 min" doesn't fit: 1h 15m.
+const durShort = (a, b) => dur(a, b).replace(/^(\d+) h (\d+) min$/, '$1h $2m');
 // Running clock for the active workout: 12:34, or 1:02:34 past an hour.
 function clock(a) {
   const s = Math.max(0, Math.floor((Date.now() - new Date(a)) / 1000)), h = Math.floor(s / 3600);
@@ -208,6 +213,7 @@ const ICONS = {
   chat: '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 4v-4H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5z"/><path d="M8.5 10.5h7"/>',
   shoe: '<path d="M3 17V8.6l2.7 1.3a2.6 2.6 0 0 0 3.5-1.2L10 7l4.3 5.2c.5.6 1.2 1 2 1.1l2 .3c1.6.2 2.7 1.5 2.7 3.1V18H4a1 1 0 0 1-1-1z"/><path d="M3 14.8h9.5M11.4 11l1.5-1.2M13.2 13.1l1.5-1.2"/>',
   heart: '<path d="M12 19.5S4 15 4 9.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.4c0 5.6-8 10.1-8 10.1z"/>',
+  watch: '<rect x="6.5" y="6.5" width="11" height="11" rx="3.2"/><path d="M8.8 6.3 9.5 3h5l.7 3.3M8.8 17.7l.7 3.3h5l.7-3.3M12 9.8v2.4l1.5 1"/>',
   cloud: '<path d="M7 18.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 10a4.25 4.25 0 0 1 .5 8.5z"/>',
 };
 const icon = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -257,7 +263,7 @@ const whenText = k => (k === 1 ? 'tomorrow' : longDay((new Date().getDay() + k) 
 
 function weekStrip() {
   const start = monday(Date.now()), today = dayKey(Date.now());
-  const logged = new Set(db.workouts.map(w => dayKey(w.start)));
+  const logged = new Set([...db.workouts, ...watchLifts()].map(w => dayKey(w.start)));
   let doneN = 0, planN = 0;
   const wk = db.runPlan || db.runs.length ? runWeek() : null, ran = wk ? wk.days.filter(d => d.done).length : 0, runN = wk ? wk.days.filter((d, i) => d.done || wk.plan[i] && !wk.plan[i].opt).length : 0;
   const cells = DAYS.map((wd, n) => {
@@ -437,10 +443,11 @@ function liftHero() {
 }
 
 function stats() {
-  if (!db.workouts.length && !db.runs.length) return '';
-  const wk = monday(Date.now()), inWeek = db.workouts.filter(w => new Date(w.start) >= wk);
+  const lifts = watchLifts();
+  if (!db.workouts.length && !db.runs.length && !lifts.length) return '';
+  const wk = monday(Date.now()), inWeek = db.workouts.filter(w => new Date(w.start) >= wk), count = inWeek.length + lifts.filter(w => new Date(w.start) >= wk).length;
   // Streak: weeks in a row with at least one workout, counting this week only once it has one.
-  const weeks = new Set([...db.workouts, ...db.runs].map(w => +monday(w.start)));
+  const weeks = new Set([...db.workouts, ...db.runs, ...lifts].map(w => +monday(w.start)));
   let streak = 0;
   for (let m = new Date(wk), first = true; ; first = false) {
     if (weeks.has(+m)) streak++;
@@ -451,7 +458,7 @@ function stats() {
   const vol = inWeek.reduce((n, w) => n + volume(w), 0);
   const ran = db.runs.filter(r => new Date(r.start) >= wk), mi = milesOf(ran);
   return `<section class="stats${db.runs.length ? ' four' : ''}">
-    <div class="stat">${icon('bolt')}<b class="num">${inWeek.length}</b><small>${inWeek.length === 1 ? 'workout' : 'workouts'} this week</small></div>
+    <div class="stat">${icon('bolt')}<b class="num">${count}</b><small>${count === 1 ? 'workout' : 'workouts'} this week</small></div>
     <div class="stat">${icon('flame')}<b class="num">${streak}</b><small>${streak === 1 ? 'week' : 'weeks'} in a row</small></div>
     <div class="stat">${icon('stack')}<b class="num">${fmtNum(vol)}</b><small>lbs this week</small></div>
     ${db.runs.length ? `<div class="stat run">${icon('shoe')}<b class="num">${mi || ran.length ? (mi ? miTxt(mi) : Math.round(ran.reduce((n, r) => n + r.sec / 60, 0))) : 0}</b><small>${mi || !ran.length ? 'miles' : 'minutes'} run this week</small></div>` : ''}
@@ -507,24 +514,24 @@ function tabbar() {
 // Week strip: swipe sideways between weeks (CSS scroll-snap), tap a day to see its workouts.
 function history() {
   const today = dayKey(Date.now());
-  const all = [...db.workouts, ...db.runs], newest = all.reduce((a, w) => (w.start > a ? w.start : a), ''), oldest = all.reduce((a, w) => (!a || w.start < a ? w.start : a), '');
+  const all = [...db.workouts, ...db.watch, ...db.runs], newest = all.reduce((a, w) => (w.start > a ? w.start : a), ''), oldest = all.reduce((a, w) => (!a || w.start < a ? w.start : a), '');
   selDay ||= newest ? dayKey(newest) : today;
-  const done = new Set(db.workouts.map(w => dayKey(w.start))), ran = new Set(db.runs.map(r => dayKey(r.start)));
+  const done = new Set([...db.workouts, ...db.watch].map(w => dayKey(w.start))), ran = new Set(db.runs.map(r => dayKey(r.start)));
   const last = monday(Date.now()), first = monday(oldest || Date.now());
   const start = new Date(Math.min(first, new Date(last).setDate(last.getDate() - 7 * 7))); // at least 8 weeks
   const weeks = [];
   for (const w = new Date(start); w <= last; w.setDate(w.getDate() + 7)) weeks.push(new Date(w));
   const month = d => d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const sel = new Date(selDay + 'T12:00');
-  const list = db.workouts.map((w, i) => [w, i]).filter(([w]) => dayKey(w.start) === selDay), runs = db.runs.filter(r => dayKey(r.start) === selDay);
+  const list = [...db.workouts.map((w, i) => [w, i]), ...db.watch.map(w => [w])].filter(([w]) => dayKey(w.start) === selDay).sort(([a], [b]) => byStart(a, b)), runs = db.runs.filter(r => dayKey(r.start) === selDay);
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
-  const inMonth = db.workouts.filter(w => new Date(w.start) >= m0);
+  const inMonth = [...db.workouts, ...db.watch].filter(w => new Date(w.start) >= m0), total = db.workouts.length + db.watch.length;
   const runsMonth = db.runs.filter(r => new Date(r.start) >= m0), miles = milesOf(runsMonth);
-  const mins = inMonth.reduce((n, w) => n + (new Date(w.end || w.start) - new Date(w.start)) / 60000, 0) + runsMonth.reduce((n, r) => n + r.sec / 60, 0);
+  const mins = inMonth.reduce((n, w) => n + (w.ex ? (new Date(w.end || w.start) - new Date(w.start)) / 1000 : w.sec) / 60, 0) + runsMonth.reduce((n, r) => n + r.sec / 60, 0);
   return `
-  <header class="top"><div><p class="date">${plural(db.workouts.length, 'workout')}${db.runs.length ? ` and ${plural(db.runs.length, 'run')}` : ''} logged</p><h1 class="large">History</h1></div></header>
+  <header class="top"><div><p class="date">${plural(total, 'workout')}${db.runs.length ? ` and ${plural(db.runs.length, 'run')}` : ''} logged</p><h1 class="large">History</h1></div></header>
   ${all.length ? `<section class="stats ${db.runs.length ? 'three' : 'two'}">
-    <div class="stat">${icon('bolt')}<b class="num">${inMonth.length}</b><small>workouts this month</small></div>
+    <div class="stat">${icon('bolt')}<b class="num">${inMonth.length}</b><small>${inMonth.length === 1 ? 'workout' : 'workouts'} this month</small></div>
     <div class="stat">${icon('clock')}<b class="num">${mins >= 60 ? `${(mins / 60).toFixed(1)}` : Math.round(mins)}</b><small>${mins >= 60 ? 'hours' : 'minutes'} this month</small></div>
     ${db.runs.length ? `<div class="stat run">${icon('shoe')}<b class="num">${miles ? miTxt(miles) : runsMonth.length}</b><small>${miles ? 'miles' : runsMonth.length === 1 ? 'run' : 'runs'} this month</small></div>` : ''}
   </section>` : ''}
@@ -544,16 +551,17 @@ function history() {
   </section>
   <div class="sec-head"><h2>${selDay === today ? 'Today' : day(sel, true)}</h2></div>
   ${runs.map(runLog).join('')}
-  ${list.length || runs.length ? list.map(([w, i]) => `<section class="card day-w">
+  ${list.length || runs.length ? list.map(([w, i]) => i == null ? watchCard(w) : `<section class="card day-w">
     <div class="dw-head"><div><h3>${esc(w.name || 'Workout')}</h3><p class="muted">${time(w.start)}${w.feel ? ` · felt ${FEELW.find(f => f[0] === w.feel)[1].toLowerCase()}` : ''}</p></div>
       <button class="icon-btn small" data-act="del-past" data-i="${i}" aria-label="Delete this workout">${icon('trash')}</button></div>
     <div class="kpis small">
-      <div><b class="num">${dur(w.start, w.end)}</b><small>time</small></div>
+      <div><b class="num">${durShort(w.start, w.end)}</b><small>time</small></div>
       <div><b class="num">${setCount(w)}</b><small>sets</small></div>
       <div><b class="num">${fmtNum(volume(w))}</b><small>lbs moved</small></div>
     </div>
     ${beatLine(w)}
     ${pexList(w)}
+    ${w.src === 'watch' ? `<button class="btn quiet" data-act="sets-edit" data-id="${esc(w.start)}">Edit sets</button>` : ''}
   </section>`).join('') : `<div class="empty-card center">${icon('history', 'ic big')}<p>${all.length ? 'Nothing logged this day.' : 'Finish a workout or a run and it shows up here.'}</p>${db.runPlan || all.length ? `<button class="btn quiet" data-act="run-log">Log a run</button>` : ''}</div>`}
   ${tabbar()}`;
 }
@@ -858,7 +866,7 @@ function picker() {
     <nav class="tabs">${Object.keys(GROUPS).map(t =>
       `<button data-act="tab" data-t="${t}" aria-pressed="${t === tab}">${t}</button>`).join('')}</nav>
   </div>
-  ${browse ? '' : suggBlock()}
+  ${browse || pickFor === 'sets' ? '' : suggBlock()}
   <div class="grid" id="grid">${grid()}</div>
   ${browse ? tabbar() : `<div class="foot-bar" id="pickbar">${pickBar()}</div>`}`;
 }
@@ -1538,7 +1546,7 @@ document.addEventListener('input', e => {
 // lets watch.js match it to your runs and lifts, and holds the setup steps. watchS is this device's last answer from the server.
 let watchS = (() => { try { return JSON.parse(localStorage.getItem('rep-watch')) } catch { return null } })() || { key: false, seen: null, items: [] };
 const beatLine = w => { const t = [w.hr ? `${w.hr} bpm average` : '', w.max ? `${w.max} peak` : '', w.kcal ? `${w.kcal} cal` : ''].filter(Boolean); return t.length ? `<p class="beat">${icon(w.hr ? 'heart' : 'flame')}<span>${t.join(' · ')}</span></p>` : '' };
-const soccerDays = () => new Set(watchS.items.filter(i => i.t === 'soccer').map(i => dayKey(i.start)));
+const soccerDays = () => new Set(db.watch.filter(w => w.t === 'soccer').map(w => dayKey(w.start)));
 // The run that was planned for the day a watch run started, so it ticks off that one.
 function plannedKind(start) {
   if (!db.runPlan) return null;
@@ -1558,12 +1566,108 @@ async function pullWatch() {
     db.runs.unshift({ id: `r${Date.now()}`, start: r0.start, end: it.end, sec: it.sec, k: r0.k, src: 'rep' });
     db.run = null; keepAwake(false);
   }
-  const got = takeWatch(db, watchS.items, plannedKind);
-  if (!it && !got.runs && !got.lifts) return;
+  const had = new Set(db.watch.map(w => w.id)), got = takeWatch(db, watchS.items, plannedKind), fresh = db.watch.filter(w => !had.has(w.id));
+  if (!it && !got.runs && !got.lifts && !got.more) return;
   save();
   if (!sheet.open && (view === 'home' || view === 'history' || view === 'run' && !db.run)) render();
-  if (got.runs) toast(it ? 'Your watch finished this run' : 'Run added from your watch');
+  if (it || got.runs && !fresh.length) toast(it ? 'Your watch finished this run' : 'Run added from your watch');
+  else if (fresh.length) toast(fresh.length === 1 && !got.runs ? `${fresh[0].name} added from your watch` : `${fresh.length + got.runs} workouts added from your watch`);
 }
+// --- workouts only the watch knows ---
+// db.watch, filled by takeWatch. History shows all of them. Lifting also counts on Home, in goals and in the month's days; a night of
+// bowling doesn't. None of them have sets, so weights, muscles and your place in the split only change once you add some.
+const watchLifts = () => db.watch.filter(w => w.t === 'lift' && w.sec >= 600); // a minute or two is a test or a slip, not a training day
+const otherDays = () => [...db.runs, ...watchLifts()]; // days you trained beyond db.workouts
+function watchCard(w) {
+  return `<section class="card day-w watch"><div class="dw-head"><div><h3>${esc(w.name)}</h3><p class="muted">${icon('watch')}${time(w.start)} · Apple Watch</p></div>
+      <button class="icon-btn small" data-act="watch-del" data-id="${esc(w.id)}" aria-label="Delete this workout">${icon('trash')}</button></div>
+    <div class="kpis small"><div><b class="num">${durShort(0, w.sec * 1000)}</b><small>time</small></div>
+      <div><b class="num">${w.hr || '–'}</b><small>avg bpm</small></div><div><b class="num">${w.kcal ? fmtNum(w.kcal) : '–'}</b><small>calories</small></div></div>
+    ${w.t === 'lift' ? `<button class="btn secondary" data-act="sets-add" data-id="${esc(w.id)}">${icon('plus')}Add sets</button>` : ''}</section>`;
+}
+
+// Adding sets afterward: pick the routine it was (or exercises one by one), fix the numbers, save. setsD is a draft, see putSets in watch.js.
+// touched: there is something to lose, so Cancel asks first.
+function keepSets(touched) {
+  if (setsD && touched) setsD.touched = true;
+  try { if (setsD) localStorage.setItem('rep-sets', JSON.stringify(setsD)); else localStorage.removeItem('rep-sets') } catch {}
+}
+// An exercise with the sets you did the time before that workout, ready to correct.
+function setsAdd(x) {
+  const at = setsD.at, past = db.workouts.filter(w => w.start < at).flatMap(w => w.ex.filter(y => y.id === x.id && y.sets.length))[0] || lastTime(x.id);
+  if (past?.sets.length) setsD.filled = true;
+  setsD.ex.push({ id: x.id, n: x.n, ...(x.t ? { t: x.t } : {}), sets: rowsFor(past, x.t) });
+}
+const setsTotal = () => setCount({ ex: setsIn(setsD.ex) });
+const setsSave = n => (n ? `Save ${plural(n, 'set')}` : 'Save');
+function setsView() {
+  const d = setsD, n = setsTotal(), wd = new Date(d.at).getDay();
+  const pick = !d.ex.length && !d.edit, rs = [...db.routines].filter(r => r.ex.length).sort((a, b) => b.days.includes(wd) - a.days.includes(wd));
+  return `<header class="bar"><button class="txt" data-act="sets-cancel">Cancel</button>
+      <div class="ttl"><span>${d.edit ? 'Edit sets' : 'Add sets'}</span><small>${day(d.at)}, ${time(d.at)}</small></div><span></span></header>
+    ${pick ? `<div class="sets-ask"><h2>What did you do?</h2><p class="muted">${rs.length ? 'Start from a routine and Rep fills in your usual numbers, or pick the exercises.' : 'Pick the exercises, then fill in each set.'}</p></div>
+      ${rs.length ? `<ul class="list">${rs.map(r => `<li><button class="row-card" data-act="sets-from" data-id="${esc(r.id)}"><span class="tile day">${r.days.length ? dayName(r.days.includes(wd) ? wd : DAYS.find(x => r.days.includes(x))) : esc(r.name.trim()[0] || 'R')}</span>
+        <span><b>${esc(r.name)}</b><small>${esc(r.ex.map(x => x.n).join(', '))}</small></span>${icon('chev', 'ic chev')}</button></li>`).join('')}</ul>` : ''}
+      <button class="dash-btn" data-act="pick">${icon('plus')}Pick exercises</button>`
+    : `${d.rid || d.filled ? `<div class="note-card sets-note">${icon('sparkle')}<p>${d.rid ? `<b>${esc(d.name)}.</b> ` : ''}${d.filled ? 'Filled in with your last numbers. Change anything that was different.' : 'Fill in the sets you did. Empty ones are left out.'}</p>${d.rid ? '<button class="chip-btn" data-act="sets-other">Change</button>' : ''}</div>` : ''}
+      ${d.ex.map((x, i) => { const u = unit(x); return `<section class="card sx"><div class="sx-head"><button class="thumb" data-act="info" data-id="${esc(x.id)}" aria-label="About ${esc(x.n)}">${thumb(find(x.id))}</button><b>${esc(x.n)}</b>
+          <button class="icon-btn small" data-act="sets-rm-ex" data-i="${i}" aria-label="Remove ${esc(x.n)}">${icon('trash')}</button></div>
+        ${x.sets.length ? `<div class="sx-row head" aria-hidden="true"><span>Set</span><span>lbs</span><span></span><span>${u}</span><span></span></div>` : ''}
+        ${x.sets.map((s, j) => `<div class="sx-row"><span class="sn">${j + 1}</span><input class="num" inputmode="decimal" data-i="${i}" data-j="${j}" data-k="w" value="${esc(s.w)}" placeholder="BW" aria-label="Set ${j + 1}, weight in lbs, empty for bodyweight"><i>×</i>
+          <input class="num" inputmode="numeric" data-i="${i}" data-j="${j}" data-k="r" value="${esc(s.r)}" placeholder="${u === 'reps' ? parseInt(x.t?.r) || '0' : timedNum(x.t?.r) || '0'}" aria-label="Set ${j + 1}, ${u}"><button data-act="sets-rm" data-i="${i}" data-j="${j}" aria-label="Remove set ${j + 1}">${icon('close')}</button></div>`).join('')}
+        <button class="sx-add" data-act="sets-more" data-i="${i}">${icon('plus')}Add set</button></section>` }).join('')}
+      <button class="dash-btn" data-act="pick">${icon('plus')}Add exercises</button>
+      <div class="foot-bar"><button class="btn primary big" id="sets-save" data-act="sets-save"${n ? '' : ' disabled'}>${icon('check')}<span>${setsSave(n)}</span></button></div>`}`;
+}
+document.addEventListener('input', e => {
+  const { i, j, k } = e.target.dataset;
+  if (view !== 'sets' || !k) return;
+  setsD.ex[i].sets[j][k] = e.target.value; keepSets(true);
+  const n = setsTotal(), b = document.getElementById('sets-save');
+  b.disabled = !n; b.querySelector('span').textContent = setsSave(n);
+});
+// Tapping a number selects it, so typing replaces it.
+document.addEventListener('focusin', e => { if (view === 'sets' && e.target.matches('.sx-row input')) e.target.select() });
+const openSets = d => { setsD = d; keepSets(); go('sets') };
+const watchOnlyActs = {
+  async 'watch-del'(b) {
+    if (!await ask('Delete this workout?', 'It leaves Rep on all your devices. Apple Fitness keeps its copy.', 'Delete workout')) return;
+    db.watch = db.watch.filter(w => w.id !== b.dataset.id); save(); render(); toast('Workout deleted');
+  },
+  'sets-add'(b) { const w = db.watch.find(w => w.id === b.dataset.id); if (w) openSets({ id: w.id, at: w.start, name: '', ex: [] }) },
+  'sets-edit'(b) {
+    const w = db.workouts.find(w => w.start === b.dataset.id);
+    if (w) openSets({ id: w.start, edit: true, at: w.start, name: w.name, ex: w.ex.map(x => ({ ...x, sets: x.sets.map(s => ({ ...s, w: s.w > 0 ? String(s.w) : '', r: String(s.r) })) })) });
+  },
+  'sets-from'(b) {
+    const r = db.routines.find(r => r.id === b.dataset.id);
+    Object.assign(setsD, { rid: r.id, name: r.name });
+    r.ex.forEach(setsAdd); keepSets(true); render(); scrollTo(0, 0);
+  },
+  async 'sets-other'() {
+    if (!await ask('Start over?', 'The numbers on this screen are cleared.', 'Start over')) return;
+    openSets({ id: setsD.id, at: setsD.at, name: '', ex: [] });
+  },
+  'sets-more'(b) { const l = setsD.ex[b.dataset.i].sets; l.push({ w: l.at(-1)?.w || '', r: l.at(-1)?.r || '' }); keepSets(true); render() },
+  'sets-rm'(b) { setsD.ex[b.dataset.i].sets.splice(b.dataset.j, 1); keepSets(true); render() },
+  'sets-rm-ex'(b) {
+    setsD.ex.splice(b.dataset.i, 1);
+    if (!setsD.ex.length && !setsD.edit) { setsD.name = ''; delete setsD.rid; delete setsD.filled }
+    keepSets(true); render();
+  },
+  async 'sets-cancel'() {
+    if (setsD.touched && setsD.ex.length && !await ask(setsD.edit ? 'Discard your changes?' : 'Discard these sets?', setsD.edit ? 'The workout stays as it was.' : 'The workout from your watch stays in History.', 'Discard')) return;
+    selDay = dayKey(setsD.at); setsD = null; keepSets(); go('history');
+  },
+  'sets-save'() {
+    const n = setsTotal(), edit = setsD.edit, w = putSets(db, setsD);
+    selDay = dayKey(setsD.at); setsD = null; keepSets();
+    storyMemo = stuckMemo = null; // both count sets
+    if (w) save();
+    go('history'); toast(w ? (edit ? 'Sets updated' : `${plural(n, 'set')} added`) : 'This workout was changed on another device');
+  },
+};
+
 const syncAll = () => syncNow().then(pullWatch, () => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncAll() });
 
@@ -1590,7 +1694,7 @@ function watchBody() {
     <div class="watch-state${s.seen ? ' on' : ''}">${icon(s.seen ? 'check' : 'heart')}<span><b>${s.seen ? `Last heard from your watch ${ago(s.seen)}` : s.key ? 'Waiting for the first workout' : 'Not set up yet'}</b>${s.items.length ? `<small>${plural(s.items.length, 'workout')} in the last 30 days</small>` : ''}</span></div>
     ${s.key ? `<a class="btn secondary" href="${cut('Rep Watch')}">Get my latest workouts now</a>` : ''}
     <nav class="seg three" aria-label="Which shortcut">${WATCH_TABS.map(([v, l]) => `<button data-act="watch-tab" data-v="${v}" aria-pressed="${watchTab === v}">${l}</button>`).join('')}</nav>
-    ${watchTab === 'in' ? `<p class="muted ci-sub">Finish a run or lift on your watch, and it lands in Rep with distance, heart rate and calories. A run ticks off the one you had planned.</p>
+    ${watchTab === 'in' ? `<p class="muted ci-sub">Finish a workout on your watch, and it lands in History with its time, heart rate and calories. A run also ticks off the one you had planned, and you can add sets to a lift.</p>
       <ol class="watch-steps">
       ${li('Get the free app Actions', 'By Sindre Sorhus, on the App Store. Apple\'s Shortcuts can\'t read workouts on its own, and this adds that. It needs iOS 26.')}
       ${li('New shortcut, called Rep Watch', 'Add <b>Find Workout</b> from Actions. Sort by Start Date, latest first, and limit it to 5.')}
@@ -1807,8 +1911,8 @@ const keepTold = () => { const { sleep, food } = stuckS.told; db.told = { ...(sl
 let storyS = null, storyMemo = null;
 const realWorkouts = () => db.workouts.filter(w => !isStretchDay(w));
 function monthNow(ym) {
-  const key = `${ym}|${db.workouts.length}|${db.workouts[0]?.start}|${db.runs.length}|${db.runs[0]?.start}|${dayKey(new Date())}|${EX.length}`;
-  if (storyMemo?.key !== key) storyMemo = { key, m: EX.length ? monthOf(realWorkouts(), find, ym, Date.now(), db.runs) : null };
+  const key = `${ym}|${db.workouts.length}|${db.workouts[0]?.start}|${db.runs.length}|${db.runs[0]?.start}|${watchLifts().length}|${dayKey(new Date())}|${EX.length}`;
+  if (storyMemo?.key !== key) storyMemo = { key, m: EX.length ? monthOf(realWorkouts(), find, ym, Date.now(), db.runs, watchLifts()) : null };
   return storyMemo.m;
 }
 // In the first two weeks of a month, last month's story waits on Home until you've seen it.
@@ -1822,7 +1926,7 @@ const goalSet = () => { const ym = ymOf(new Date()); return db.goals?.[ym] || db
 function goalCard() {
   const g = EX.length ? goalSet() : null;
   if (!g || db.active) return '';
-  const n = goalNow(g, realWorkouts(), find, Date.now(), db.runs);
+  const n = goalNow(g, realWorkouts(), find, Date.now(), otherDays());
   return `<button class="card card-hit goal-card${n.done ? ' won' : ''}" data-act="goal"><span class="week-top"><b>${esc(g.t)}</b>${icon(n.done ? 'trophy' : 'chev', 'ic')}</span>
     <span class="meter"><i style="width:${n.pct * 100}%"></i></span><small>${esc(n.done ? 'Done. You said it, you did it' : n.line)}</small></button>`;
 }
@@ -1872,7 +1976,7 @@ function storySheet(ym) {
   const m = monthNow(ym);
   if (!m) return;
   const so = ym === ymOf(new Date()), g0 = db.goals?.[ym], end = so ? Date.now() : +new Date(`${ym}-${ymDays(ym)}T23:00`);
-  const last = g0 && !so ? { g: g0, ...goalNow(g0, realWorkouts(), find, end, db.runs) } : null;
+  const last = g0 && !so ? { g: g0, ...goalNow(g0, realWorkouts(), find, end, otherDays()) } : null;
   const fixes = (db.fixes || []).filter(f => ymOf(f.end) === ym), g = profGear(), known = knownCounts();
   const pick = ps => { for (const p of ps) { const id = choose(p, g.equip, known, new Set(), new Set(), g.kit); if (id && find(id) && canDo(id, g)) return id } return null };
   const slides = slidesOf(m, { last, fixes, so });
@@ -1922,7 +2026,7 @@ async function writeStory() {
 function goalSheet() {
   const g = goalSet();
   if (!g) return;
-  const n = goalNow(g, realWorkouts(), find, Date.now(), db.runs);
+  const n = goalNow(g, realWorkouts(), find, Date.now(), otherDays());
   open(`<p class="eyebrow">${ymName(g.ym)} goal</p><h2>${esc(g.t)}</h2><div class="meter big"><i style="width:${n.pct * 100}%"></i></div><p>${esc(n.done ? 'Done. You said it, you did it.' : `${n.line}.`)}</p><p class="muted">${esc(goalHow(g))}</p>
     <div class="sheet-foot two"><button class="btn secondary big" data-act="goal-drop">Drop it</button><button class="btn primary big" data-act="close">Keep going</button></div>`);
 }
@@ -2090,8 +2194,9 @@ function suggBlock() {
 
 function render() {
   if (view === 'run' && !db.run) view = 'home'; // finished on another device
+  if (view === 'sets' && !setsD) view = 'history';
   app.dataset.view = view;
-  app.innerHTML = { home, run: runView, workout, picker, routine, history, quiz: quizView }[view]();
+  app.innerHTML = { home, run: runView, workout, picker, routine, history, sets: setsView, quiz: quizView }[view]();
   const strip = document.getElementById('strip');
   if (strip) strip.scrollLeft = strip.querySelector('[aria-pressed=true]')?.parentElement.offsetLeft || strip.scrollWidth;
   if (view === 'picker') watchMore();
@@ -2218,6 +2323,7 @@ sheet.addEventListener('pointermove', readChart);
 
 function addEx(list) {
   if (pickFor === 'routine') draft.ex.push(...list.map(e => ({ id: e.id, n: e.n })));
+  else if (pickFor === 'sets') { for (const e of list) setsAdd({ id: e.id, n: e.n }); keepSets(true) }
   else {
     const at = db.active.ex.length;
     db.active.ex.push(...list.map(e => ({ id: e.id, n: e.n, sets: [] })));
@@ -2227,7 +2333,7 @@ function addEx(list) {
   picked = [];
   if (sheet.open) sheet.close();
   const to = pickFor; pickFor = null;
-  go(to, () => to === 'routine' && scrollTo(0, document.body.scrollHeight));
+  go(to, () => to !== 'workout' && scrollTo(0, document.body.scrollHeight));
   toast(list.length === 1 ? `Added ${list[0].n}` : `Added ${list.length} exercises`);
 }
 
@@ -2358,6 +2464,7 @@ const act = {
   home() { go('home') },
   ...runActs,
   ...watchActs,
+  ...watchOnlyActs,
   settings() { settings() },
   acct() { acctSheet() },
   async 'sync-now'(b) { b.disabled = true; const msg = await syncNow(); b.disabled = false; toast(msg || 'Everything is synced') },
@@ -2442,7 +2549,7 @@ const act = {
       <h2>Add your own exercise</h2>
       <p class="muted">It's saved so you can pick it again later.</p>
       <input name="n" value="${esc(query.trim())}" placeholder="Exercise name" autofocus required maxlength="60" aria-label="Exercise name">
-      <div class="sheet-foot"><button class="btn primary big">Add to ${pickFor}</button></div>
+      <div class="sheet-foot"><button class="btn primary big">Add to ${pickFor === 'sets' ? 'workout' : pickFor}</button></div>
     </form>`);
   },
   async 'rm-ex'(b) {
@@ -2517,7 +2624,9 @@ const act = {
     for (const k of ['cur', 'rest', 'restTotal', 'base', 'gear', 'loc0', 'cut', 'soreOk']) delete a[k];
     a.end = new Date().toISOString();
     if (isStretchDay(a)) a.noCheck = true; // nothing to tune from a stretch session
-    db.workouts.unshift(a); db.active = null; save();
+    db.workouts.unshift(a); db.active = null;
+    takeWatch(db, watchS.items, plannedKind); // your watch may have sent this one before you finished it here
+    save();
     const done = fixEnd();
     ciAt = a.start;
     go('home'); summary(a, prs, done);
@@ -2726,7 +2835,10 @@ const act = {
   },
   async 'del-past'(b) {
     if (!await ask('Delete this workout?', "This can't be undone.", 'Delete workout')) return;
-    db.workouts.splice(b.dataset.i, 1); save(); render(); toast('Workout deleted');
+    const [w] = db.workouts.splice(b.dataset.i, 1);
+    // or the watch's copy would take its place; a ride with its own card stays
+    for (const id of new Set([w.wid, ...watchS.items.filter(i => i.t !== 'run' && w.end && sameTime(w, i) && !db.watch.some(x => x.wid === i.id)).map(i => i.id)])) if (id) (db.gone ||= {})['a:w' + id] = Date.now();
+    save(); render(); toast('Workout deleted');
   },
 };
 

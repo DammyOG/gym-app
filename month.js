@@ -21,13 +21,14 @@ const PARTS = [['chest', ['chest'], ['press', 'incline', 'fly']], ['back', ['lat
   ['hamstrings', ['hamstrings'], ['ham', 'hinge']], ['glutes', ['glutes'], ['glute', 'lunge']], ['calves', ['calves'], ['calf']], ['biceps', ['biceps'], ['curl', 'hammer']], ['triceps', ['triceps'], ['tri', 'skull']], ['abs', ['abdominals'], ['core']]];
 
 /**
- * One month's numbers. workouts: newest first, without stretch days. runs: their days count as days you trained. ym: "2026-11".
+ * One month's numbers. workouts: newest first, without stretch days. runs: their days count as days you trained, and so do the days
+ * of more, lifting that has no sets yet. ym: "2026-11".
  * Returns null when there were too few training days, else { ym, name, days, gap, lbs, heavy, race, parts, missed, load, best, sets, before }.
  */
 // The days of one month with a lift or a run in them.
 const daysOf = (l, ym) => [...new Set(l.filter(w => ymOf(w.start) === ym && (!w.ex || w.ex.some(x => x.sets?.length))).map(w => new Date(w.start).getDate()))].sort((a, b) => a - b);
-function monthOf(workouts, find, ym, now = Date.now(), runs = []) {
-  const mine = workouts.filter(w => ymOf(w.start) === ym && w.ex.some(x => x.sets?.length)), days = daysOf([...mine, ...runs], ym), ran = daysOf(runs, ym);
+function monthOf(workouts, find, ym, now = Date.now(), runs = [], more = []) {
+  const mine = workouts.filter(w => ymOf(w.start) === ym && w.ex.some(x => x.sets?.length)), days = daysOf([...mine, ...runs, ...more], ym), ran = daysOf(runs, ym);
   if (daysOf(mine, ym).length < MIN_DAYS) return null;
   const prev = workouts.filter(w => ymOf(w.start) === ymAdd(ym, -1));
   let gap = null;
@@ -55,7 +56,7 @@ function monthOf(workouts, find, ym, now = Date.now(), runs = []) {
   }
   const last = ymOf(now) === ym ? new Date(now).getDate() : ymDays(ym), steady = days[0] <= 4 && last - days.at(-1) <= 4 && (!gap || gap.off < 3);
   return { ym, name: ymName(ym), days, ran, steady, gap: gap && gap.off >= 3 ? gap : null, lbs, heavy: heavyOf(lbs), race, load, parts, missed, best, lifts: cur,
-    sets: mine.reduce((n, w) => n + w.ex.reduce((m, x) => m + (x.sets?.length || 0), 0), 0), before: daysOf([...prev, ...runs], ymAdd(ym, -1)).length };
+    sets: mine.reduce((n, w) => n + w.ex.reduce((m, x) => m + (x.sets?.length || 0), 0), 0), before: daysOf([...prev, ...runs, ...more], ymAdd(ym, -1)).length };
 }
 
 // Which month a goal picked now is for: this one while it is young, else the next.
