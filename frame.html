@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body><main id="app"></main><dialog id="sheet"></dialog><script>
-const Q=new URLSearchParams(location.search),mem={};
+{const Q=new URLSearchParams(location.search),mem={};
 Object.defineProperty(window,'localStorage',{value:{getItem:k=>mem[k]??null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}}});
 Object.defineProperty(window,'indexedDB',{value:{open(){const r={};setTimeout(()=>r.onerror?.(),0);return r}}});
 if(navigator.serviceWorker)Object.defineProperty(navigator,'serviceWorker',{value:{register:async()=>({}),addEventListener(){},ready:new Promise(()=>{})}});
@@ -24,5 +24,5 @@ window.$=s=>document.querySelector(s);window.wait=t=>new Promise(r=>setTimeout(r
 window.log=(w,r)=>{const f=$('form.log');if(w!=null)f.elements.w.value=w;if(r)f.elements.r.value=r;f.requestSubmit()};
 window.begin=(m=22)=>{act.run({dataset:{id:'r0'}});db2().active.start=new Date(Date.now()-m*6e4).toISOString();render()};window.db2=()=>eval('db');
 const js=Q.get('js');if(js)try{await eval(`(async()=>{${js}})()`)}catch(e){document.title='ERR '+e.message;const p=document.createElement('pre');p.style='position:fixed;top:60px;z-index:99;background:red;color:#fff;white-space:pre-wrap';p.textContent=e.stack;document.body.append(p)}
-})();
+})();}
 </script></body>
