@@ -65,7 +65,7 @@ function coolPlan({ muscles = [], min = 7, sore = [], done = [], turn = 0 }) {
 // The same moves one hold at a time, for the clock. ready: seconds to get into position first.
 const coolSteps = ks => ks.flatMap(k => {
   const sec = MOVES[k].sec || HOLD;
-  return MOVES[k].side ? [{ k, side: 'Left', ready: NEW_MOVE, sec }, { k, side: 'Right', ready: SWITCH, sec }] : [{ k, ready: NEW_MOVE, sec }];
+  return MOVES[k].side ? [{ k, side: 'First', ready: NEW_MOVE, sec }, { k, side: 'Other', ready: SWITCH, sec }] : [{ k, ready: NEW_MOVE, sec }];
 });
 const coolTotal = ks => ks.reduce((n, k) => n + moveSec(k), 0);
 
