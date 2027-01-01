@@ -3,7 +3,7 @@
 
 // --- suggested weights ---
 // Double progression: stay at a weight until every target set reaches the top of the rep range,
-// then add the smallest sensible jump. "Too hard" / "too easy" feedback moves it one step either way,
+// then add the smallest sensible jump. How hard it felt (seven levels, see EFFORT) moves it by up to two steps,
 // and two rough sessions in a row at the same weight back it off 10%.
 
 const LOWER = new Set(['quadriceps', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors', 'lower back']);
@@ -65,16 +65,48 @@ function startWeight(e, profile) {
   return roundW(k, t[size] * (LEVEL[profile?.exp] || 1));
 }
 
-// The newest feedback on a set at weight w: 'easy', 'ok' or 'hard', or undefined.
+// --- how hard it felt ---
+// Seven levels, easiest first. t: its name, set / day: what it means for one set and for a whole session.
+const EFFORT = [null,
+  { t: 'Way too easy', set: '5 or more reps left', day: 'Barely a warm-up' },
+  { t: 'Too easy', set: '4 reps left', day: 'Plenty left' },
+  { t: 'A bit easy', set: '3 reps left', day: 'A little left' },
+  { t: 'Just right', set: '1 or 2 reps left', day: 'Hard, and I got it done' },
+  { t: 'A bit hard', set: 'The last rep was a grind', day: 'Tougher than it should be' },
+  { t: 'Too hard', set: 'Barely finished', day: 'I struggled to finish' },
+  { t: 'Way too hard', set: "Couldn't finish", day: 'I had to stop' },
+];
+// Saved ratings keep the three words Rep started with ('ok' on a set, 'good' on a session), with the exact level
+// next to them in fl. So older ratings still count, and a phone on an older Rep can read newer ones.
+const WORD = { easy: 2, ok: 4, good: 4, hard: 6 };
+const wordOf = (n, mid = 'ok') => (n <= 2 ? 'easy' : n >= 6 ? 'hard' : mid);
+// The level, 1 to 7, of a number, a word, or something rated ({ f or feel, fl }). 0 when it isn't rated.
+function effortOf(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') return WORD[v] || 0;
+  const f = v?.f || v?.feel;
+  if (!f) return 0;
+  return v.fl && wordOf(v.fl, f === 'good' ? 'good' : 'ok') === f ? v.fl : WORD[f] || 0;
+}
+
+// The newest feedback on a set at weight w, as a word or as its level, or undefined.
 // A rating on a lighter set is left out: you already moved past that weight in the session.
-const feelOf = (x, w) => [...(x?.sets || [])].reverse().find(s => s.f && (w == null || (s.w || 0) === w))?.f;
+const ratedSet = (x, w) => [...(x?.sets || [])].reverse().find(s => s.f && (w == null || (s.w || 0) === w));
+const feelOf = (x, w) => ratedSet(x, w)?.f;
 const heaviest = x => Math.max(0, ...(x?.sets || []).map(s => s.w || 0));
+
+// W moved n steps. Two or three steps at once stay within 12% going up and 20% going down, and one step is always allowed.
+function move(k, lower, W, n) {
+  const step = stepOf(k, lower, W), most = Math.max(1, Math.floor(W * (n > 0 ? 0.12 : 0.2) / step));
+  const w = roundW(k, W + Math.sign(n) * Math.min(Math.abs(n), most) * step);
+  return n > 0 ? Math.max(W, w) : Math.min(W, w); // rounding never turns it the other way
+}
 
 /**
  * What to lift today.
  * x: the exercise as in a routine or workout ({ id, t: { s, r } }), e: its library entry,
- * past: that exercise in earlier workouts, newest first, each with sf (how that whole workout felt) when you
- * answered the check-in, profile: optional { exp }.
+ * past: that exercise in earlier workouts, newest first, each with sf (how that whole workout felt, a level or a word)
+ * when you answered the check-in, and skip when you moved on before its last set. profile: optional { exp }.
  * Returns null for timed exercises, else { w, r, why, dir } where w is lbs (0 = bodyweight),
  * r is the rep goal as text, and dir is 'up', 'down', 'same', 'start' or 'reps'.
  */
@@ -88,67 +120,79 @@ function suggest(x, e, past = [], profile) {
 
   if (!last) {
     const w = startWeight(e, profile);
-    if (!w) return { w: 0, r: rangeTxt, dir: 'start', why: 'First time. Do what feels right, then tell Rep how it went.' };
-    return { w, r: rangeTxt, dir: 'start', why: 'A light first guess. Rate your first set and Rep adjusts the rest.' };
+    if (!w) return { w: 0, r: rangeTxt, dir: 'start', why: 'First time. Do what feels right, then rate it.' };
+    return { w, r: rangeTxt, dir: 'start', why: 'A light first guess. Rate your first set and Rep adjusts.' };
   }
 
-  const W = heaviest(last), feel = feelOf(last, W);
+  const W = heaviest(last), feel = effortOf(ratedSet(last, W));
   const atW = last.sets.filter(s => (s.w || 0) === W);
   const want = x.t?.s || atW.length;
+  // One set you chose to skip doesn't hold the weight back.
+  const enough = atW.length >= want || (!!last.skip && atW.length >= Math.max(2, want - 1));
   const minR = Math.min(...atW.map(s => s.r || 0)), bestR = Math.max(...atW.map(s => s.r || 0));
-  const hitTop = atW.length >= want && minR >= hi;
+  const hitTop = enough && minR >= hi, nearTop = enough && minR >= hi - 1 && minR >= lo;
   const missed = p => { const m = heaviest(p), s = p.sets.filter(z => (z.w || 0) === m); return s.length && s.every(z => (z.r || 0) < lo) };
+  const twice = hist[1] && heaviest(hist[1]) === W && missed(last) && missed(hist[1]);
 
-  // How the whole workout felt, from the check-in after it: 'easy', 'good' or 'hard'.
+  // How the whole workout felt, from the check-in after it.
   // A rating on the exercise itself wins; the workout's rating steers the rest.
-  const sf = feel ? null : last.sf;
+  const sf = feel ? 0 : effortOf(last.sf), name = EFFORT[feel || sf]?.t.toLowerCase();
 
   // Bodyweight: progress reps, not load.
   if (!W) {
-    if (feel === 'hard') return { w: 0, r: `${Math.max(1, minR - 2)}`, dir: 'down', why: 'You said it was too hard, so fewer reps today.' };
-    if (feel === 'easy') return { w: 0, r: `${bestR + 2}`, dir: 'up', why: 'You said it was too easy, so 2 more reps.' };
-    if (sf === 'hard') return { w: 0, r: `${Math.max(1, minR)}`, dir: 'same', why: 'The whole workout felt too hard, so the same reps as last time.' };
-    if (hitTop) return { w: 0, r: `${hi}+`, dir: 'up', why: `${hi} reps on every set. Add weight or try a harder version.` };
-    if (sf === 'easy') return { w: 0, r: `${Math.min(hi, minR + 2)}`, dir: 'up', why: 'The whole workout felt easy, so 2 more reps than your lowest set.' };
-    return { w: 0, r: `${Math.min(hi, minR + 1)}`, dir: 'reps', why: `One more rep than last time's lowest set.` };
+    const up = (n, why) => ({ w: 0, r: `${n}`, dir: 'up', why }), same = why => ({ w: 0, r: `${Math.max(1, minR)}`, dir: 'same', why });
+    if (feel >= 6) return { w: 0, r: `${Math.max(1, minR - (feel === 7 ? 4 : 2))}`, dir: 'down', why: `Last time was ${name}, so fewer reps.` };
+    if (feel === 5) return same('Last time was a bit hard, so the same reps.');
+    if (feel === 1 || feel === 2) return up(bestR + (feel === 1 ? 4 : 2), `Last time was ${name}, so ${feel === 1 ? 4 : 2} more reps.`);
+    if (sf >= 5) return same(`That workout was ${name}, so the same reps.`);
+    if (hitTop) return up(`${hi}+`, `${hi} reps on every set. Add weight or try a harder version.`);
+    if (feel === 3 || (sf && sf <= 3)) return up(Math.min(hi, minR + 2), `${feel ? 'Last time' : 'That workout'} was ${name}, so 2 more reps.`);
+    return { w: 0, r: `${Math.min(hi, minR + 1)}`, dir: 'reps', why: 'One more rep than last time.' };
   }
 
-  const step = stepOf(k || 'machine', lower, W), kk = k && k !== 'bw' ? k : 'machine';
-  if (feel === 'hard') return { w: roundW(kk, W - step), r: rangeTxt, dir: 'down', why: `You said ${W} lbs was too hard, so a step lighter.` };
-  if (feel === 'easy') return { w: roundW(kk, W + step * (hitTop ? 2 : 1)), r: rangeTxt, dir: 'up', why: `You said ${W} lbs was too easy, so up a step.` };
+  const kk = k && k !== 'bw' ? k : 'machine', to = n => move(kk, lower, W, n);
+  const down = (n, why) => {
+    const w = to(n);
+    return w < W ? { w, r: rangeTxt, dir: 'down', why: `${why}, so ${W - w} lbs lighter.` } : { w: W, r: `${Math.max(1, minR - 2)}`, dir: 'down', why: `${why}, so fewer reps.` };
+  };
+  const hold = why => ({ w: W, r: `${hitTop ? hi : Math.max(lo, minR)}`, dir: 'same', why });
+  const two = why => ({ w: W, r: `${Math.min(hi, Math.max(lo, minR + 2))}`, dir: 'same', why });
+  const last1 = `${W} lbs was ${name}`, day1 = `That workout was ${name}`;
+
+  if (feel >= 6) return down(feel === 7 ? -2 : -1, last1);
+  if (feel === 1 || feel === 2) { const w = to((feel === 1 ? 2 : 1) + (hitTop ? 1 : 0)); return { w, r: rangeTxt, dir: 'up', why: `${last1}, so up ${w - W} lbs.` } }
+  if (feel === 3) return nearTop ? { w: to(1), r: `${lo}`, dir: 'up', why: `${last1} and you were at the top, so up ${to(1) - W} lbs.` } : two(`${last1}. Same weight, 2 more reps.`);
+  if (feel === 5 && !twice) return hold(`${last1}. Same again until it feels solid.`);
   // Too hard overall: no jump this time. Under the range, back off a step; otherwise repeat it.
-  if (sf === 'hard') {
-    if (missed(last)) return { w: roundW(kk, W - step), r: rangeTxt, dir: 'down', why: `The workout felt too hard and you were under ${lo} reps, so a step lighter.` };
-    return { w: W, r: `${hitTop ? hi : Math.max(lo, minR)}`, dir: 'same', why: `The workout felt too hard, so ${W} lbs again before going up.` };
-  }
-  if (hitTop) return { w: roundW(kk, W + step), r: `${lo}`, dir: 'up', why: `You hit ${hi}+ reps on every set at ${W} lbs. Time to go up.` };
+  if (sf === 7 || (sf === 6 && missed(last))) return down(-1, sf === 7 ? day1 : `${day1} and you were under ${lo} reps`);
+  if (sf === 6 || (sf === 5 && !twice)) return hold(`${day1}, so ${W} lbs again before going up.`);
+  if (hitTop) { const w = to(sf === 1 ? 2 : 1); return { w, r: `${lo}`, dir: 'up', why: `You hit ${hi}${minR > hi ? '+' : ''} reps on every set, so up ${w - W} lbs.` } }
   // Easy overall and every set in the range: go up now instead of waiting for the top of it.
-  if (sf === 'easy' && atW.length >= want && minR >= lo) {
-    return { w: roundW(kk, W + step), r: `${lo}`, dir: 'up', why: `The workout felt easy and you got ${minR}+ reps at ${W} lbs, so up a step.` };
-  }
-  if (hist[1] && heaviest(hist[1]) === W && missed(last) && missed(hist[1])) {
-    return { w: roundW(kk, W * 0.9), r: rangeTxt, dir: 'down', why: `Two tough sessions at ${W} lbs. Back off 10% and build up again.` };
-  }
+  if ((sf === 1 || sf === 2) && enough && minR >= lo || sf === 3 && nearTop) return { w: to(1), r: `${lo}`, dir: 'up', why: `${day1} and every set was in range, so up ${to(1) - W} lbs.` };
+  if (sf === 3) return two(`${day1}. Same weight, 2 more reps.`);
+  if (twice) return { w: roundW(kk, W * 0.9), r: rangeTxt, dir: 'down', why: `Two tough sessions at ${W} lbs. Back off and build up again.` };
   const goal = Math.min(hi, Math.max(lo, minR + 1));
-  return { w: W, r: `${goal}`, dir: 'same', why: `Same weight. Get ${goal} reps on every set, then it goes up.` };
+  return { w: W, r: `${goal}`, dir: 'same', why: `Same weight. Get ${goal} on every set, then it goes up.` };
 }
 
-// Set-by-set: the next set after you rate this one. Returns { w, r }.
-function adjust(set, f, e) {
-  const k = kindOf(e), w = set.w || 0;
-  if (f === 'ok' || !f) return { w, r: set.r };
-  const dir = f === 'easy' ? 1 : -1;
-  if (!w) return { w: 0, r: Math.max(1, (set.r || 0) + 2 * dir) };
-  const kk = k && k !== 'bw' ? k : 'machine';
-  return { w: roundW(kk, w + dir * stepOf(kk, isLower(e), w)), r: set.r };
+// Set-by-set: the next set after you rate this one. v: a level or a word. Returns { w, r }.
+// The outer levels move the weight, the ones next to just right move one rep.
+const NEXT_W = [0, 2, 1, 0, 0, 0, -1, -2], NEXT_R = [0, 0, 0, 1, 0, -1, 0, 0], NEXT_BW = [0, 4, 2, 1, 0, -1, -2, -4];
+function adjust(set, v, e) {
+  const k = kindOf(e), w = set.w || 0, n = effortOf(v), r = set.r || 0, reps = d => ({ w, r: d ? Math.max(1, r + d) : set.r });
+  if (!w) return reps(NEXT_BW[n]);
+  if (!NEXT_W[n]) return reps(NEXT_R[n]);
+  const nw = move(k && k !== 'bw' ? k : 'machine', isLower(e), w, NEXT_W[n]);
+  return nw === w ? reps(-2) : { w: nw, r: set.r }; // already the lightest there is: fewer reps instead
 }
 
 // --- volume from the check-in ---
 // After each workout you say how it felt. A routine that felt too hard loses a set on its accessories
-// (down to 1 less); one that felt easy twice in a row gains a set on its first two lifts (up to 2 more).
+// (down to 1 less). One that felt way too easy, or too easy twice in a row, gains a set on its first two lifts (up to 2 more).
 function tuneSets(cur = 0, feel, prevFeel) {
-  if (feel === 'hard') return Math.max(-1, cur - 1);
-  if (feel === 'easy' && prevFeel === 'easy') return Math.min(2, cur + 1);
+  const n = effortOf(feel), p = effortOf(prevFeel);
+  if (n >= 6) return Math.max(-1, cur - 1);
+  if (n === 1 || (n === 2 && p && p <= 2)) return Math.min(2, cur + 1);
   return cur;
 }
 // The routine's exercises with the tune applied. Timed ones (stretches, cardio, planks) stay as planned.
@@ -206,4 +250,4 @@ function muscleLoad(workouts, find, now = Date.now(), days = 7) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { isLower, isSmall, suggest, adjust, tuneSets, applyTune, repRange, kindOf, roundW, stepOf, startWeight, musclesOf, muscleLoad, levelOf, ZONE, feelOf };
+if (typeof module !== 'undefined') module.exports = { isLower, isSmall, suggest, adjust, tuneSets, applyTune, repRange, kindOf, roundW, stepOf, startWeight, musclesOf, muscleLoad, levelOf, ZONE, feelOf, EFFORT, effortOf, wordOf };
