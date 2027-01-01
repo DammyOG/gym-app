@@ -24,6 +24,8 @@ assert.strictEqual(runLevel(plan, weeks(1).slice(0, 3), new Date(at(12))).min, 1
 assert.strictEqual(runLevel(plan, [], new Date(at(12))).min, 13, 'a week off steps back');
 assert(runLevel(plan, [], new Date(at(4 + 7 * 30))).min >= RUN_LOW, 'never under the floor');
 assert.strictEqual(runLevel(plan, weeks(1, 15, { feel: 'hard' }), new Date(at(12))).min, 15, 'hard weeks hold');
+assert.strictEqual(runLevel(plan, [{ ...weeks(1, 15)[0], feel: 'good', fl: 5 }, ...weeks(1, 15).slice(1)], new Date(at(12))).min, 17, 'one a bit hard still grows');
+assert.strictEqual(runLevel(plan, [{ ...weeks(1, 15)[0], feel: 'hard', fl: 7 }, ...weeks(1, 15).slice(1)], new Date(at(12))).min, 15, 'one way too hard run holds the week');
 assert.strictEqual(runLevel(plan, [...weeks(1), run(8, 15, { hurt: 1 })], new Date(at(12))).min, 15, 'something hurt holds');
 // Two runs on one day are one day done.
 assert.strictEqual(runLevel(plan, Array.from({ length: 7 }, () => run(5, 5)), new Date(at(12))).min, 15);
