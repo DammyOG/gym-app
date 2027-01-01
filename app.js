@@ -50,9 +50,7 @@ const fixQuiz = () => {
   return db.quiz || null;
 };
 quiz = fixQuiz();
-// The stretch after a workout (see cooldown.js). Kept on this phone only, so iOS closing Rep halfway doesn't lose it.
-let coolS = (() => { try { return JSON.parse(localStorage.getItem('rep-cool')) } catch { return null } })();
-const startView = () => (db.active ? 'workout' : db.run ? 'run' : coolOn() ? 'cool' : 'home');
+const startView = () => (db.active ? 'workout' : db.run ? 'run' : 'home');
 let view = startView();
 let ids = idsOf(db); // what was here at the last save, so a deletion can be passed on to other devices
 
@@ -1541,6 +1539,9 @@ document.addEventListener('input', e => {
 // workout's sets, time or weights; the workout only keeps w.cool, the minutes stretched.
 // coolS: { w: the workout's start, prs, done: for its summary, min, at: last touched } and once started { steps, i, ph: 'ready' | 'hold',
 // until: when this phase ends, left: what was left when paused, used: ms stretched so far }.
+// Kept on this phone only, so iOS closing Rep halfway doesn't lose it.
+let coolS = (() => { try { return JSON.parse(localStorage.getItem('rep-cool')) } catch { return null } })();
+if (view === 'home' && coolOn()) view = 'cool';
 function keepCool() {
   if (coolS) coolS.at = Date.now();
   try { if (coolS) localStorage.setItem('rep-cool', JSON.stringify(coolS)); else localStorage.removeItem('rep-cool') } catch {}
