@@ -519,11 +519,11 @@ function history() {
   };
   return `
   <header class="top cal-top"><div>${ym.slice(0, 4) === today.slice(0, 4) ? '' : `<p class="date">${ym.slice(0, 4)}</p>`}<h1 class="large" id="month">${ymName(ym)}</h1></div>
-    ${monthNow(ym) ? `<button class="replay" data-act="story" data-ym="${ym}">${icon('play')}Replay</button>` : ''}
     <button class="icon-btn" data-act="cal" data-d="-1" aria-label="Month before"${ym <= first ? ' disabled' : ''}>${icon('back')}</button><button class="icon-btn" data-act="cal" data-d="1" aria-label="Month after"${ym >= today.slice(0, 7) ? ' disabled' : ''}>${icon('chev')}</button></header>
   ${lifts.length || runs.length ? `<div class="nums month"><div><b class="num">${lifts.length}</b><small>${lifts.length === 1 ? 'workout' : 'workouts'}</small></div>
     <div><b class="num">${mins >= 60 ? (mins / 60).toFixed(1) : Math.round(mins)}</b><small>${mins >= 60 ? 'hours' : 'minutes'}</small></div>
-    ${runs.length ? `<div class="run"><b class="num">${miles ? miTxt(miles) : runs.length}</b><small>${miles ? 'miles' : runs.length === 1 ? 'run' : 'runs'}</small></div>` : ''}</div>` : ''}
+    ${runs.length ? `<div class="run"><b class="num">${miles ? miTxt(miles) : runs.length}</b><small>${miles ? 'miles' : runs.length === 1 ? 'run' : 'runs'}</small></div>` : ''}
+    ${monthNow(ym) ? `<button class="replay" data-act="story" data-ym="${ym}" aria-label="Play back ${ymName(ym)}">${icon('play')}</button>` : ''}</div>` : ''}
   <section class="month-grid">${DAYS.map(d => `<small aria-hidden="true">${dayName(d)[0]}</small>`).join('')}${'<span></span>'.repeat(DAYS.indexOf(d1.getDay()))}${Array.from({ length: ymDays(ym) }, (_, i) => cell(i + 1)).join('')}</section>
   ${selDay.slice(0, 7) === ym ? `<div class="sec-head"><h2>${selDay === today ? 'Today' : new Date(`${selDay}T12:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h2></div>
   ${dayRuns.map(runLog).join('')}${list.map(([w, i]) => (i == null ? watchCard(w) : pastCard(w, i))).join('')}
@@ -1777,7 +1777,7 @@ const fitBtn = (kind, w, sec) => (fitOn() && !w.wid && w.src !== 'watch' && Date
 const copyText = { line: () => RUN_LINE, url: () => syncUrl() + '/watch', today: () => syncUrl() + '/watch/today', key: () => acct.watchKey || '', bar: () => '|', in: () => 'Rep Watch', start: () => 'Rep Run', fit: () => 'Rep Fitness' };
 let watchTab = null; // the guide that is open, or null for the overview
 const wAt = (() => { try { return JSON.parse(localStorage.getItem('rep-guide')) } catch { return null } })() || {};
-const WATCH_TABS = { in: ['watch', 'Watch workouts in Rep'], start: ['shoe', 'Start a run on your watch'], fit: ['heart', 'Save to Fitness without a watch'] };
+const WATCH_TABS = { in: ['watch', 'Watch workouts in Rep'], start: ['shoe', 'Start a run on your watch'], fit: ['heart', 'Fitness without a watch'] };
 // A drawing of one action as Shortcuts shows it. rows: [name, value]; <u> marks what you pick.
 const sc = (color, ic, t, rows = [], inside = '') => `<div class="sc"><div class="sc-h"><i style="background:${color}">${icon(ic)}</i><b>${t}</b></div>${rows.map(([k, v]) => `<div class="sc-r"><span>${k}</span><u>${v}</u></div>`).join('')}${inside}</div>`;
 function guideOf(tab) {
@@ -1790,8 +1790,8 @@ function guideOf(tab) {
     { h: 'Add Find Workout', p: "Search for it. It's the one from Actions.", pic: sc(red, 'heart', 'Find Workout', [['Sort by', 'Start Date'], ['Order', 'Latest First'], ['Limit', '5']]) },
     { h: 'Add Repeat with Each', p: 'It picks up the workouts by itself.', pic: sc(gray, 'swap', 'Repeat with each item in <u>Workouts</u>') + sc(gray, 'swap', 'End Repeat') },
     { h: 'Add Text inside the repeat', p: 'Drag it between Repeat and End Repeat. Then paste the line.', copy: [['line', 'Line']], pic: sc(gray, 'swap', 'Repeat with each item') + `<div class="sc-in">${sc(yellow, 'chat', 'Text', [], `<p class="sc-t">${RUN_LINE.slice(0, 24)}…</p>`)}</div>` + sc(gray, 'swap', 'End Repeat') },
-    { h: 'Fill in the line', p: 'Tap after each =, choose Repeat Item, then the detail. Skip any that are missing.', more: ['No heart rate there?', 'Inside the repeat, before the Text, add Find Health Samples for Heart Rate, with a start date between the two dates of the item. Then add Calculate Statistics, Average, and put that after hr=.'],
-      pic: sc(yellow, 'chat', 'Text', [['type=', 'Workout Type'], ['start=', 'Start Date, ISO 8601 with time'], ['end=', 'End Date, ISO 8601 with time'], ['time=', 'Duration'], ['miles=', 'Distance'], ['kcal=', 'Active Calories'], ['hr=', 'Average Heart Rate'], ['max=', 'Maximum Heart Rate']]) },
+    { h: 'Fill in the line', p: 'After each =, pick that detail of Repeat Item. Tap both dates and choose ISO 8601 with time. Skip what is missing.', more: ['No heart rate there?', 'Inside the repeat, before the Text, add Find Health Samples for Heart Rate, with a start date between the two dates of the item. Then add Calculate Statistics, Average, and put that after hr=.'],
+      pic: sc(yellow, 'chat', 'Text', [['type=', 'Workout Type'], ['start=', 'Start Date'], ['end=', 'End Date'], ['time=', 'Duration'], ['miles=', 'Distance'], ['kcal=', 'Active Calories'], ['hr=', 'Average Heart Rate'], ['max=', 'Maximum Heart Rate']]) },
     { h: 'Add Combine Text', p: 'Put it after End Repeat.', pic: sc(yellow, 'chat', 'Combine <u>Repeat Results</u> with <u>New Lines</u>') },
     url('url', [['workouts', 'Combined Text']]),
     { h: 'Try it', p: 'Add Show Notification, press play and allow what it asks.', pic: sc(red, 'chat', 'Show notification <u>Contents of URL</u>') },
