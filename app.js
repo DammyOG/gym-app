@@ -780,9 +780,9 @@ function step(x, i) {
   const why = [x.why, sg && !c ? sg.why : '', c ? '' : goalNote(x)].filter(Boolean);
   const line = asking ? effLine(x, i) : '';
   const head = c
-    ? lv ? `<button class="from" data-act="rate" data-i="${i}" style="--k:var(--e${lv})"><i></i>${EFFORT[lv].t}</button><span class="muted">${diffTxt(seed.w, seed.r, ls)}</span>`
-      : reps ? `<button class="from" data-act="rate" data-i="${i}"><i></i>Rate set ${c}</button>` : '<span></span>'
-    : why.length ? `<button class="from why ${sg?.dir || ''}" data-act="why" aria-expanded="false" aria-controls="why">${icon(sg?.dir === 'up' ? 'up' : sg?.dir === 'down' ? 'down' : 'sparkle')}${sg && old && seed.r ? diffTxt(seed.w || 0, seed.r, old) : 'Today'}</button>` : '<span></span>';
+    ? lv ? `<button type="button" class="from" data-act="rate" data-i="${i}" style="--k:var(--e${lv})"><i></i>${EFFORT[lv].t}</button><span class="muted">${diffTxt(seed.w, seed.r, ls)}</span>`
+      : reps ? `<button type="button" class="from" data-act="rate" data-i="${i}"><i></i>Rate set ${c}</button>` : '<span></span>'
+    : why.length ? `<button type="button" class="from why ${sg?.dir || ''}" data-act="why" aria-expanded="false" aria-controls="why">${icon(sg?.dir === 'up' ? 'up' : sg?.dir === 'down' ? 'down' : 'sparkle')}${sg && old && seed.r ? diffTxt(seed.w || 0, seed.r, old) : 'Today'}</button>` : '<span></span>';
   const form = `<form class="log" id="logf" data-i="${i}">
       <div class="log-h">${head}${!c && old ? `<span class="muted num">Last ${old.w > 0 ? `${old.w} × ` : ''}${old.r}</span>` : ''}</div>
       ${!c && why.length ? `<div id="why" hidden>${why.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
