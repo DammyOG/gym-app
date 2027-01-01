@@ -30,6 +30,8 @@ assert.deepStrictEqual(counts(p), [3, 4, 4, 3, 3]); assert.strictEqual(p.why.set
 assert.deepStrictEqual(counts(planDay(day, io([one(48, 1), one(96, 1)]))), [2, 4, 4, 3, 3]);
 // "Put it back": what came before doesn't count any more.
 assert.deepStrictEqual(planDay(day, io([all3(48)], { keep: ago(24) })).why, {});
+// ...but the workout you put them back in does: skip them again and they go again.
+assert.deepStrictEqual(counts(planDay(day, io([all3(48), all3(96)], { keep: ago(48) }))), [3, 3, 3, 3, 3]);
 // Short on time or tired, a lighter day, a fix, the day after soccer: not habits.
 for (const over of [{ say: { min: 25 } }, { say: { tired: true } }]) assert.deepStrictEqual(planDay(day, io([{ ...all3(48), ...over }])).why, {});
 for (const mark of [{ ease: .9 }, { light: 1 }, { cap: 50 }, { fx: 1 }, { after: 'soccer' }])

@@ -19,7 +19,7 @@ const cutShort = w => !!(w.say?.min || w.say?.tired);
  * Returns { ids: { [exercise]: sets }, all } where all = the same thing happened on most of the workout.
  */
 function setHabit(ex, past, keep) {
-  const from = keep ? +new Date(keep) : 0, seen = past.filter(w => w.kind !== 'stretch' && !cutShort(w) && +new Date(w.start) > from);
+  const from = keep ? +new Date(keep) : 0, seen = past.filter(w => w.kind !== 'stretch' && !cutShort(w) && +new Date(w.start) >= from); // the workout you put them back in counts
   const did = x => seen.map(w => w.ex.find(y => y.id === x.id)).filter(y => y && usual(y)).map(y => y.sets.length);
   const lifts = ex.filter(x => x.t?.s > 2 && !clocked(x)).map(x => ({ x, n: did(x) })).filter(l => l.n.length), short = lifts.filter(l => l.n[0] < l.x.t.s);
   const all = short.length >= 3 && short.length >= lifts.length / 2, ids = {};
