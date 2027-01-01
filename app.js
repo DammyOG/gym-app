@@ -1239,7 +1239,7 @@ function sayOut() {
     ${tab ? `<div class="ai-opts">${SAY_OPTS[tab].map(([k, v, l]) => `<button data-act="say-tap" data-k="${k}" data-v="${v}" aria-pressed="${on(k, v)}">${l}</button>`).join('')}${tab === 'place' ? `<button class="cam" data-act="snap">${icon('camera')}Snap this gym</button>` : ''}</div>` : ''}`;
   const moved = fit.rows.filter(r => !['same', 'kept'].includes(r.state)), still = fit.rows.length - moved.length;
   return `${got.length ? '' : tiles}
-    ${got.length || log.length ? '' : `<div class="ai-eg"><small>Or say it like</small>${SAY_EG.map(t => `<button data-act="say-eg" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
+    ${got.length || log.length ? '' : `<div class="ai-eg"><small>Try</small>${SAY_EG.map(t => `<button data-act="say-eg" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
     ${log.map(t => `<p class="me">${esc(t)}</p>`).join('')}
     ${aiMsg(sayS.msg, sayS.busy)}
     ${got.length ? `<div class="say-got" role="group" aria-label="What Rep heard. Tap one to take it back.">${got.map(([k, l]) => `<button data-act="say-drop" data-k="${k}" aria-label="Take back ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('')}</div>
@@ -1747,7 +1747,7 @@ const caseOf = (s, told) => solve(s, db.workouts, find, told, { sore: db.sore, p
 function stuckSheet(id) {
   const s = stuckNow().find(s => s.id === id);
   stuckS = { id, s, told: toldNow(), pick: null, story: '', n: 0, msg: '', said: '' };
-  open(aiShell(s && !isFix(id) ? nice(s.n) : 'Stuck lift', 'stuck', stuckBody(), 'stuckf', "Anything Rep can't see?"), 'ai');
+  open(aiShell(nice(s?.n || find(id)?.n || 'Your lift'), 'stuck', stuckBody(), 'stuckf', "Anything Rep can't see?"), 'ai');
   dockUp();
   if (s && !isFix(id)) askStuck('');
 }
@@ -1767,12 +1767,12 @@ function stuckBody() {
   const { id, s, told, story, msg, stop } = stuckS;
   if (isFix(id)) {
     const f = db.fix, { i, light } = fixNow(), st = f.steps[i] || f.steps.at(-1);
-    return `<i class="no-ask" hidden></i><p class="eyebrow">Four-week fix</p><h2>${esc(nice(f.n))}</h2><p class="muted">${light && f.twice ? `Next: a lighter day at ${st.lw} lbs × ${st.r}.` : `Next: ${st.w} lbs × ${st.r}.`} Rep has it ready in your workout.</p>
+    return `<i class="no-ask" hidden></i><p class="eyebrow">Four-week fix</p><p class="muted">${light && f.twice ? `Next: a lighter day at ${st.lw} lbs × ${st.r}.` : `Next: ${st.w} lbs × ${st.r}.`} Rep has it ready in your workout.</p>
       ${stepsRow(f, i)}<ul class="case-notes">${notesOf(f).map(n => `<li>${icon('check')}${esc(n)}</li>`).join('')}</ul>
       <p class="fine">Your best is ${f.rec.w} × ${f.rec.r}. A week moves on when you do its session, so a missed one just waits.</p>
       <div class="sheet-foot two"><button class="btn secondary big" data-act="fix-stop">Stop the fix</button><button class="btn primary big" data-act="close">Done</button></div>`;
   }
-  if (!s) return `<i class="no-ask" hidden></i><h2>Not stuck</h2><p class="muted">This lift has moved lately, or there isn't enough to go on yet.</p><div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>`;
+  if (!s) return `<i class="no-ask" hidden></i><p class="muted">Not stuck. It has moved lately, or there isn't enough to go on yet.</p><div class="sheet-foot"><button class="btn primary big" data-act="close">Done</button></div>`;
   if (stop) return `<section class="say-stop" role="alert"><h3>${stop === 'chest' ? 'Stop training for now' : 'Get that looked at first'}</h3><p>${stop === 'chest' ? "Chest pain or trouble breathing isn't something to train through. If you have it now and it doesn't pass right away, call 911 or your local emergency number."
     : "Rep won't build a plan around that. Have a doctor or physical therapist check it before you load it again."}</p>
     <div class="sheet-foot two"><button class="btn secondary big" data-act="stuck-back">Not what I meant</button><button class="btn primary big" data-act="close">OK</button></div></section>`;
