@@ -1,5 +1,6 @@
 // Runs next to lifting: how long today's run is, where the long one goes, and how it grows.
 // Pure functions (no DOM, no storage), so run.test.js can run them in Node.
+if (typeof module !== 'undefined') Object.assign(globalThis, require('./coach.js'));
 
 // Nearly every run is easy. What changes is how long it is, and that depends on the day around it.
 const RUN_KIND = {
@@ -35,7 +36,8 @@ function runLevel(plan, runs, now = Date.now()) {
     const done = new Set(inWeek.map(r => localDay(r.start))).size;
     // The week you set this up in only counts the days that were left.
     const from = week === 1 ? (at.getDay() + 6) % 7 : 0, want = plan.days.filter(d => (d + 6) % 7 >= from).length;
-    const rough = inWeek.some(r => r.hurt) || inWeek.filter(r => r.feel === 'hard').length >= 2;
+    // Two runs that felt too hard make a rough week. A way too hard one counts as two, a bit hard as half.
+    const rough = inWeek.some(r => r.hurt) || inWeek.reduce((n, r) => n + [0, 0, 0, 0, 0, .5, 1, 2][effortOf(r)], 0) >= 2;
     const wasLight = light;
     light = false;
     if (!done && want) { m = Math.max(RUN_LOW, m * 0.85); up = 0 }

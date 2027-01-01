@@ -1,6 +1,6 @@
 // Run: node coach.test.js — checks suggested weights, set-by-set adjustments and muscle load.
 const assert = require('assert');
-const { suggest, adjust, tuneSets, applyTune, repRange, kindOf, roundW, muscleLoad, levelOf, musclesOf } = require('./coach.js');
+const { suggest, adjust, tuneSets, applyTune, repRange, kindOf, roundW, muscleLoad, levelOf, musclesOf, effortOf, wordOf } = require('./coach.js');
 const lib = new Map(require('./exercises.json').map(e => [e.id, e]));
 const E = id => lib.get(id);
 const bench = { id: 'Barbell_Bench_Press_-_Medium_Grip', t: { s: 3, r: '8–12' } };
@@ -104,5 +104,38 @@ const day = [{ id: 'a', t: { s: 3, r: '8–10' } }, { id: 'b', t: { s: 3, r: '8�
 assert.deepStrictEqual(applyTune(day, 1).map(x => x.t.s), [4, 4, 2, 3]);
 assert.deepStrictEqual(applyTune(day, -1).map(x => x.t.s), [3, 3, 1, 3]);
 assert.strictEqual(applyTune(day, 0), day);
+
+
+// Seven levels. Words saved by older versions sit at 2, 4 and 6, and the exact level only counts while it agrees with its word.
+assert.deepStrictEqual(['easy', 'ok', 'good', 'hard', undefined, 3].map(effortOf), [2, 4, 4, 6, 0, 3]);
+assert.strictEqual(effortOf({ f: 'ok', fl: 5 }), 5); assert.strictEqual(effortOf({ f: 'hard', fl: 5 }), 6, 'an older phone changed the word');
+assert.strictEqual(effortOf({ feel: 'good', fl: 3 }), 3); assert.strictEqual(effortOf({ fl: 3 }), 0);
+for (let n = 1; n <= 7; n++) { assert.strictEqual(effortOf({ f: wordOf(n), fl: n }), n); assert.strictEqual(effortOf({ feel: wordOf(n, 'good'), fl: n }), n) }
+
+// Every level does something of its own to the next set and to next time.
+const lv = (n, w, ...reps) => ({ sets: reps.map((r, i) => ({ w, r, ...(i === reps.length - 1 ? { f: wordOf(n), fl: n } : {}) })) });
+const seven = f => [1, 2, 3, 4, 5, 6, 7].map(f);
+assert.deepStrictEqual(seven(n => Object.values(adjust({ w: 135, r: 10 }, n, E(bench.id))).join('x')), ['145x10', '140x10', '135x11', '135x10', '135x9', '130x10', '125x10']);
+assert.deepStrictEqual(seven(n => adjust({ w: 0, r: 8 }, n, E('Pullups')).r), [12, 10, 9, 8, 7, 6, 4]);
+assert.deepStrictEqual(seven(n => { const s = suggest(bench, E(bench.id), [lv(n, 135, 10, 9, 9)]); return `${s.w}x${s.r}` }), ['145x8–12', '140x8–12', '135x11', '135x10', '135x9', '130x8–12', '125x8–12']);
+assert.deepStrictEqual(seven(n => suggest(bench, E(bench.id), [lv(n, 135, 12, 12, 12)]).w), [150, 145, 140, 140, 135, 130, 125]);
+assert.deepStrictEqual(seven(n => { const s = suggest(bench, E(bench.id), [{ ...sets(135, 10, 9, 9), sf: n }]); return `${s.w}x${s.r}` }), ['140x8', '140x8', '135x11', '135x10', '135x9', '135x9', '130x8–12']);
+// Light weights never jump two steps, and the lightest load drops reps instead.
+assert.strictEqual(adjust({ w: 10, r: 12 }, 1, E('Side_Lateral_Raise')).w, 12.5);
+assert.deepStrictEqual(adjust({ w: 45, r: 8 }, 7, E(bench.id)), { w: 45, r: 6 });
+// Across the whole library: an easier rating never gives less than a harder one, one step up at most 12% past the first step.
+for (const e of lib.values()) for (const w of [0, 2.5, 5, 10, 20, 45, 100, 225, 405]) for (const reps of [[12, 12, 12], [9, 8, 8], [6, 5, 5], [10, 10]]) {
+  const x = { id: e.id, t: { s: 3, r: '8–12' } }, load = n => suggest(x, e, [lv(n, w, ...reps)]).w, nx = n => adjust({ w, r: reps.at(-1) }, n, e);
+  for (let n = 1; n < 7; n++) { assert.ok(load(n) >= load(n + 1), `${e.id} ${w} ${n}`); const a = nx(n), b = nx(n + 1); assert.ok(a.w > b.w || (a.w === b.w && a.r >= b.r), `${e.id} set ${w} ${n}`) }
+  for (const s of [1, 2, 3, 5, 6, 7]) assert.ok(Number.isFinite(suggest(x, e, [{ ...lv(4, w, ...reps), sets: reps.map(r => ({ w, r })), sf: s }]).w));
+}
+// A set you chose to skip doesn't hold the weight back; stopping after one of four does.
+const four = { ...bench, t: { s: 4, r: '8–12' } };
+assert.strictEqual(suggest(four, E(bench.id), [{ ...sets(135, 12, 12, 12), skip: 1 }]).w, 140);
+assert.strictEqual(suggest(four, E(bench.id), [sets(135, 12, 12, 12)]).w, 135);
+assert.strictEqual(suggest(four, E(bench.id), [{ ...sets(135, 12), skip: 1 }]).w, 135);
+// Sets in a routine: way too easy adds one right away, a bit easy or a bit hard leaves them alone.
+assert.deepStrictEqual(seven(n => tuneSets(0, n)), [1, 0, 0, 0, 0, -1, -1]);
+assert.strictEqual(tuneSets(0, 2, 1), 1);
 
 console.log('coach ok');
