@@ -120,11 +120,11 @@ const WHY_KIND = [[/floor press/i, 'The floor stops your elbows early, so your s
   [/seated|lying/i, 'You are supported, so your lower back does less.']];
 
 const timed = x => /sec|min/.test(x.t?.r || '');
-// Minutes an exercise takes: Rep's 2.5 a set, or what a timed target says.
-function minutesOf(x, s = x.t?.s || 3) {
+// Minutes an exercise takes: per set what yours usually take (learn.js), else 2.5, or what a timed target says.
+function minutesOf(x, s = x.t?.s || 3, per = 2.5) {
   const r = x.t?.r || '', n = +(/\d+/.exec(r.replace(/^\d+\s*×\s*/, ''))?.[0] || 0);
   if (/min/.test(r)) return s * n;
-  return /sec/.test(r) ? s * (/×/.test(r) ? 4 : 1) : s * 2.5;
+  return /sec/.test(r) ? s * (/×/.test(r) ? 4 : 1) : s * per;
 }
 const roundMin = m => (m ? Math.max(5, Math.round(m / 5) * 5) : 0);
 const say1 = a => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0] || '');
@@ -134,7 +134,7 @@ const say1 = a => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`
  * base: the planned exercises [{ id, n, t }], c: the fields above.
  * done: sets already logged, by place in base. Logged work is never taken away.
  * io: { find(id), swaps(id, inUse): ids that do the same job here, best first,
- *       why(id): why it can't be done here ('' when it can), weight(id, t): today's suggested lbs, known(id): done before }
+ *       why(id): why it can't be done here ('' when it can), weight(id, t): today's suggested lbs, known(id): done before, per: your minutes a set }
  * Returns { rows, min, was, cut }: one row per planned exercise, minutes left, minutes planned, and the first exercise time ran out for
  * (not one that loads what is sore: that should wait).
  */
@@ -146,7 +146,7 @@ function fitDay(base, c, io, done = {}) {
   const staying = new Set(base.filter((x, i) => !done[i] && !c.drop?.includes(i) && !c.swap?.includes(i) && !bad(x.id).length && !io.why(x.id)).map(x => x.id));
   // Half-done exercises come first in the time you have left.
   let left = c.min || Infinity;
-  const cost = (x, s) => minutesOf(x, s);
+  const cost = (x, s) => minutesOf(x, s, io.per);
   base.forEach((x, i) => { const d = done[i]; if (d && !bad(d.id).length && !c.drop?.includes(i)) left -= cost(x, Math.max(0, (x.t?.s || d.sets) - d.sets)) });
 
   base.forEach((x, i) => {
