@@ -799,7 +799,6 @@ body:has(#sheet[open]) { overflow: hidden; }
 .opts.kit { margin-top: 14px; }
 .opts.kit button { min-height: 60px; }
 #sheet .opts.gear-opts { margin-top: 18px; }
-.ex-list li.can-swap { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: stretch; }
 .swap-btn { display: grid; place-items: center; width: 48px; border-radius: var(--r); background: var(--s1); box-shadow: var(--shadow); color: var(--text-2); }
 .swap-btn .ic { width: 20px; height: 20px; }
 .swap-btn.warn, .icon-btn.small.warn { color: var(--danger); }
@@ -1077,7 +1076,10 @@ body:has(.stage)::before { display: none; }
 .ex-list .thumb { width: 64px; height: 64px; }
 .ex-list .ex-main b { font-size: 17px; }
 .ex-list .ex-main small { font-size: 15px; }
-.ex-list .swap-btn { background: none; box-shadow: none; }
+.ex-list li { position: relative; }
+.ex-list .swap-btn { position: absolute; top: 50%; right: 4px; width: 52px; height: 60px; margin-top: -30px; background: none; box-shadow: none; color: var(--text-3); }
+.ex-list .swap-btn.warn { color: var(--danger); }
+.ex-list li:has(.swap-btn) .ex-card { padding-right: 58px; }
 .over { margin-top: 10px; }
 .over summary { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 0 6px; color: var(--text-2); font-size: 16px; list-style: none; cursor: pointer; }
 .over summary::-webkit-details-marker { display: none; }
