@@ -1,5 +1,5 @@
 // Stale-while-revalidate: serve from cache instantly, refresh the cache in the background.
-const CACHE = 'rep-v25';
+const CACHE = 'rep-v26';
 const SHELL = ['./', 'index.html', 'style.css', 'plan.js', 'coach.js', 'learn.js', 'run.js', 'cooldown.js', 'watch.js', 'gym.js', 'say.js', 'stuck.js', 'month.js', 'sync.js', 'app.js', 'exercises.json', 'wger.json', 'manifest.json', 'icon.png'];
 
 self.addEventListener('install', e => {
