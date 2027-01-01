@@ -1546,4 +1546,8 @@ body:has(.stage)::before { display: none; }
 .sc-in { margin-left: 22px; }
 .sc-t { margin-top: 8px; color: var(--text-2); font: 500 14px ui-monospace, Menlo, monospace; }
 @media (prefers-color-scheme: light) { .sc u { color: #0067d6; } .k0, .blocks .k0 { --c: #c2ec2a; } }
+@media (max-height: 740px) { .w-pic { min-height: 170px; margin: 16px 0 12px; padding: 10px; } .sc-r { margin-top: 4px; padding-top: 4px; } .sc-r u { padding-block: 0; } .w-step h2 { font-size: 23px !important; } .w-step > p { font-size: 16px; } [data-view=quiz] .mm { max-height: 236px; margin-top: 4px; } .q-big { margin-top: 30px; } }
+#sheet.snap .say-msg { margin: 0 44px 16px 0; color: var(--text-2); font-size: 17px; }
+#sheet.snap .offs button { min-height: 46px; padding: 0 16px; font-size: 16px; }
+.field > span { font-size: 15px; letter-spacing: 0; text-transform: none; }
 @media (max-width: 359px) { .hero h2 { font-size: 38px; } .hero-big { font-size: 66px; } .month-grid button { width: 38px; } .q { font-size: 32px; } }

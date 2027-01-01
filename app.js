@@ -2160,7 +2160,7 @@ function snapBody() {
       const ask = s.ask.includes(p.id);
       return `<button class="pin${ask ? ' ask' : s.have.has(p.id) ? '' : ' no'}" style="left:${p.x}%;top:${p.y}%" data-act="snap-item" data-k="${p.id}" aria-pressed="${s.have.has(p.id)}">${GYM_NAME[p.id]}${ask ? '?' : ''}</button>`;
     }).join('')}</div>` : ''}
-    <p class="say-msg" role="status">${esc(s.msg || (can ? 'Take one wide photo. Claude finds the equipment and you fix anything it missed.' : 'Tap everything this place has.'))}</p>
+    <p class="say-msg" role="status">${esc(s.msg || (can ? 'Take one wide photo, then fix anything Claude missed.' : 'Tap everything this place has.'))}</p>
     ${can && !s.busy ? `<label class="btn ${s.url ? 'secondary' : 'primary'} big snap-btn">${icon('camera')}${s.url ? 'Add another photo' : 'Take a photo'}<input id="snap-file" type="file" accept="image/*"></label>` : ''}
     ${s.busy ? '' : `${old.length && !s.url && !s.have.size ? `<h3 class="sheet-h">Been here before?</h3><div class="offs plain">${old.map((g, i) => `<button data-act="snap-old" data-i="${i}">${esc(g.name)}</button>`).join('')}</div>` : ''}
     ${s.ask.map(k => `<div class="note-card snap-ask">${icon('search')}<p>Is there a ${GYM_NAME[k].toLowerCase().replace(/^(dumbbell|kettlebell)s$/, 'set of $1s').replace(/^dip bars$/, 'dip station')}?</p><div class="two"><button class="chip-btn" data-act="snap-sure" data-k="${k}" data-yes="1">Yes</button><button class="chip-btn" data-act="snap-sure" data-k="${k}">No</button></div></div>`).join('')}
