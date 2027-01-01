@@ -24,6 +24,7 @@ function mergeDb(a, b) {
   out.routines = union('routines', 'id', 'r:');
   out.custom = union('custom', 'id', 'c:');
   if (newer.runs || older.runs) out.runs = union('runs', 'id', 'n:').sort((x, y) => (x.start < y.start ? 1 : x.start > y.start ? -1 : 0));
+  if (newer.watch || older.watch) out.watch = union('watch', 'id', 'a:').sort((x, y) => (x.start < y.start ? 1 : x.start > y.start ? -1 : 0));
   if (Object.keys(gone).length) out.gone = gone; else delete out.gone;
   out.saved = Math.max(a.saved || 0, b.saved || 0);
   return out;
@@ -32,7 +33,7 @@ function mergeDb(a, b) {
 // What a copy holds, for spotting deletions between two saves.
 const idsOf = d => [
   ...(d.workouts || []).map(w => 'w:' + w.start), ...(d.routines || []).map(r => 'r:' + r.id), ...(d.custom || []).map(c => 'c:' + c.id),
-  ...(d.runs || []).map(r => 'n:' + r.id)];
+  ...(d.runs || []).map(r => 'n:' + r.id), ...(d.watch || []).map(w => 'a:' + w.id)];
 // Records what was removed since `before` (a list from idsOf), so the removal reaches other devices.
 function noteGone(d, before, now = Date.now()) {
   const have = new Set(idsOf(d));

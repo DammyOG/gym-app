@@ -1230,3 +1230,31 @@ body:has(.stage)::before { display: none; }
 .learned { position: relative; display: flex; gap: 7px; align-items: flex-start; margin-top: 8px; font-size: 15px; font-weight: 600; line-height: 1.3; }
 .learned .ic { width: 17px; height: 17px; flex: none; margin-top: 1px; color: var(--accent-text); }
 .hero.run .learned .ic { color: var(--run-text); }
+
+/* ---------- watch workouts, and adding sets to one ---------- */
+.day-w.watch .muted { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+.day-w.watch .muted .ic { width: 17px; height: 17px; }
+.day-w.watch .btn { margin-top: 12px; }
+.sets-ask { margin: 14px 0 18px; }
+.sets-ask h2 { font-size: 31px; font-weight: 780; line-height: 1.06; letter-spacing: -.035em; }
+.sets-ask p { margin-top: 5px; font-size: 17px; }
+[data-view=sets] .row-card b { font-size: 17px; }
+[data-view=sets] .row-card small { font-size: 15px; }
+[data-view=sets] .bar { margin-bottom: 10px; }
+.sets-note { align-items: center; margin-bottom: 0; border-radius: 20px; font-size: 16px; }
+.sets-note > .ic { margin-top: 0; }
+.sx { margin-top: 12px; padding: 18px; border-radius: var(--r-l); }
+.sx-head { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-bottom: 14px; }
+.sx-head .thumb { width: 56px; height: 56px; }
+.sx-head b { font-size: 18px; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; }
+.sx-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 14px minmax(0, 1fr) 44px; align-items: center; gap: 8px; margin-top: 8px; }
+.sx-row.head { margin: 0 0 -2px; color: var(--text-2); font-size: 15px; font-weight: 600; text-align: center; }
+.sx-row .sn { color: var(--text-2); font-family: var(--round); font-size: 16px; font-weight: 700; text-align: center; }
+.sx-row i { color: var(--text-3); font-style: normal; text-align: center; }
+.sx-row input { width: 100%; height: 54px; border: 0; border-radius: 16px; background: var(--s2); font-size: 24px; font-weight: 750; text-align: center; }
+.sx-row input::placeholder { color: var(--text-3); font-weight: 600; }
+.sx-row input:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--accent-line); }
+.sx-row button { display: grid; place-items: center; width: 44px; height: 54px; margin-right: -8px; color: var(--text-3); }
+.sx-row button .ic { width: 18px; height: 18px; }
+.sx-add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; margin: 8px 0 -6px; color: var(--accent-text); font-size: 16px; font-weight: 650; }
+.sx-add .ic { width: 17px; height: 17px; }
