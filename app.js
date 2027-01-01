@@ -151,8 +151,13 @@ const pastOf = id => {
 const knownCounts = () => { const c = {}; for (const w of db.workouts) for (const x of w.ex) if (x.sets.length) c[x.id] = (c[x.id] || 0) + 1; return c };
 const routineOf = w => db.routines.find(r => sameRoutine(w, r));
 const tuneOf = r => (r && db.tune?.[r.id]) || 0;
+const coachFor = (x, profile = db.profile) => { const c = credit(x, pastOf(x.id)); return suggest(c.x, find(x.id), c.past, profile) };
 const tip = x => {
-  const sg = fixTip(x) || suggest(x, find(x.id), pastOf(x.id), db.profile);
+  const fix = fixTip(x), { back, legs } = (db.active?.ex.includes(x) && db.active.learn) || {};
+  let sg = fix || coachFor(x);
+  if (legs && !fix && legDue(x.id, { find, lastOf: lastTime })) sg = holdBack(sg, pastOf(x.id)[0], `${legs.k === 'soccer' ? 'Soccer' : 'A long run'} ${agoText(legs.at)}, so no heavier than last time.`);
+  if (back) sg = holdBack(sg, pastOf(x.id)[0], ''); // lighter than what you last did, not than what you would have done next
+  if (back && sg?.w && back.ease < (x.ease || 1)) x = { ...x, ease: back.ease, why: back.first ? `${plural(back.days, 'day')} off, so ${Math.round((1 - back.ease) * 100)}% lighter today.` : 'Second day back, so still a little lighter.' };
   if (!sg?.w || !(x.ease || x.cap)) return sg;
   const k = kindOf(find(x.id)), kk = k && k !== 'bw' ? k : 'machine';
   return { ...sg, w: x.cap ? Math.min(x.cap, sg.w) : roundW(kk, sg.w * x.ease), r: x.t?.r || sg.r, dir: 'down', why: x.why || 'Lighter today.' };
@@ -173,8 +178,8 @@ function groupsOf(ex) {
   }
   return Object.keys(count).sort((a, b) => count[b] - count[a]);
 }
-// Rough session length: about 2.5 minutes per set including rest, rounded to 5.
-const estMin = ex => Math.max(10, Math.round(ex.reduce((n, x) => n + (x.t?.s || 3), 0) * 2.5 / 5) * 5);
+// Session length, rounded to 5: what a set takes you, rest included (learn.js), or 2.5 minutes until Rep knows.
+const estMin = (ex, per = minPerSet(db.workouts) || 2.5) => Math.max(10, Math.round(ex.reduce((n, x) => n + (x.t?.s || 3), 0) * per / 5) * 5);
 const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening' };
 
 const ICONS = {
@@ -224,6 +229,37 @@ function toast(msg, kind = '') {
   t.innerHTML = `${kind === 'pr' ? icon('trophy') : icon('check')}<span>${esc(msg)}</span>`;
   document.body.append(t);
   setTimeout(() => t.remove(), 2600);
+}
+
+// --- what Rep learned from your last workouts (learn.js) ---
+// planFor(r) = the routine as you'd do it today; why lands in db.active.learn, so the note can show it and take it back.
+const soccerLog = () => [...watchS.items, ...(db.watch || [])].filter(i => i.t === 'soccer');
+const hrTop = () => topRate(soccerLog(), db.runs, db.hrTop);
+const agoText = t => { const d = Math.round((new Date(dayKey(Date.now()) + 'T12:00') - new Date(dayKey(t) + 'T12:00')) / 864e5); return d < 1 ? 'today' : d === 1 ? 'yesterday' : `on ${longDay(new Date(t).getDay())}` };
+const planFor = r => planDay(applyTune(r.ex, tuneOf(r)), { find, past: db.workouts.filter(w => sameRoutine(w, r)), lastOf: lastTime, keep: db.keepSets?.[r.id],
+  starts: [...realWorkouts(), ...(db.watch || []).filter(i => i.t === 'lift')].map(w => w.start).sort().reverse(), soccer: soccerLog(), runs: db.runs });
+// Each change in a few words: [which, icon, what, why].
+function learnRows(why, ex) {
+  const { sets, back, legs } = why || {}, rows = [];
+  if (back) rows.push(['back', 'bolt', back.first ? 'Easing back in' : 'Almost back', back.first ? `${plural(back.days, 'day')} off, so ${Math.round((1 - back.ease) * 100)}% lighter` : 'A little lighter once more']);
+  if (legs) rows.push(['legs', 'shoe', legs.k === 'soccer' ? 'Lighter legs' : 'Same leg weights', `${legs.k === 'soccer' ? 'You played soccer' : 'You ran long'} ${agoText(legs.at)}`]);
+  if (sets) {
+    const ids = Object.keys(sets.add), names = ids.map(id => nice(ex.find(x => x.id === id)?.n || find(id)?.n || '')).filter(Boolean);
+    rows.push(['sets', 'check', sets.now ? `${sets.now} sets${sets.all ? ' each' : ''}${sets.was ? `, not ${sets.was}` : ''}` : 'Fewer sets', sets.all ? 'You skipped the rest last time' : `You keep skipping the last on ${names.length > 1 ? plural(names.length, 'lift') : names[0]}`]);
+  }
+  return rows;
+}
+// At the end: mark what was lighter because of a break or tired legs, so it isn't read as you getting weaker.
+function learnMark(a) {
+  const { back, legs } = a.learn || {};
+  delete a.learn;
+  if (!back && !legs) return;
+  for (const x of a.ex) {
+    if (!x.sets.length || unit(x) !== 'reps') continue;
+    const last = pastOf(x.id)[0];
+    if (back) { x.after = 'back'; if (last && topSet(x).w < topSet(last).w) x.ease = Math.min(x.ease || 1, back.ease) }
+    else if (!isFix(x.id) && legDue(x.id, { find, lastOf: lastTime })) x.after = legs.k;
+  }
 }
 
 // --- views ---
@@ -396,11 +432,12 @@ function liftHero() {
   </section>`;
   const { todo, done, next } = agenda();
   if (todo.length) {
-    const { r, wd } = todo[0];
+    const { r, wd } = todo[0], { ex, why } = planFor(r), learned = learnRows(why, ex);
     return `<section class="hero">
       <p class="eyebrow">Today's workout</p>
       <h2>${esc(r.name)}</h2>
-      <p class="meta">${plural(r.ex.length, 'exercise')} · about ${estMin(r.ex)} min</p>
+      <p class="meta">${plural(r.ex.length, 'exercise')} · about ${estMin(ex)} min</p>
+      ${learned.length ? `<p class="learned">${icon('sparkle')}<span>${learned.map(l => esc(l[2])).join(' · ')}</span></p>` : ''}
       ${r.days.includes(new Date().getDay()) ? '' : `<p class="meta">Next in your split · usually on ${r.days.length > 1 ? daysText(r.days) : longDay(wd)}</p>`}
       ${chips(groupsOf(r.ex).slice(0, 3))}
       ${faces(r.ex)}
@@ -1056,21 +1093,20 @@ function ciPrompt() {
 const tuneNote = n => (n ? `<p class="ci-note">${icon(n > 0 ? 'up' : 'down')}<span>${n > 0
   ? `Tuned from your check-ins: ${plural(n, 'more set')} on the first two lifts.`
   : 'Tuned from your check-in: 1 less set on the smaller lifts.'}</span></p>` : '');
-// Shown before the first set: what Rep changed for this session and why.
+// Shown before the first set: what Rep changed for this session and why, a row each. undo = it can be taken back.
+const learnCard = (rows, undo) => (rows.length ? `<ul class="learn">${rows.map(([k, ic, t, d]) => `<li>${icon(ic)}<span><b>${esc(t)}</b><small>${esc(d)}</small></span>${undo && k ? `<button class="chip-btn" data-act="unlearn" data-k="${k}">Undo</button>` : ''}</li>`).join('')}</ul>` : '');
 function startNote(a) {
-  const off = a.ex.filter(x => x.off).map(x => esc(x.n));
-  const lines = [];
-  if (a.tune > 0) lines.push(`Your last check-ins felt easy, so ${plural(a.tune, 'more set')} on the first two lifts.`);
-  if (a.tune < 0) lines.push('Your last check-in felt too hard, so 1 less set on the smaller lifts.');
-  const c = a.ex.find(x => x.carry);
-  if (c) lines.push(`${esc(c.n)} is here because time ran out on it last time.`);
-  if (off.length) lines.push(`You said ${off.join(' and ')} felt off last time. Open ${off.length > 1 ? 'them' : 'it'} to try a swap.`);
-  return lines.length ? `<div class="note-card">${icon('sparkle')}<p>${lines.join(' ')}</p></div>` : '';
+  const off = a.ex.filter(x => x.off).map(x => x.n), c = a.ex.find(x => x.carry), rows = learnRows(a.learn, a.ex);
+  if (!a.learn?.sets && a.tune > 0) rows.push(['', 'up', `${plural(a.tune, 'more set')} on your first two lifts`, 'The last ones felt easy']);
+  if (!a.learn?.sets && a.tune < 0) rows.push(['', 'down', '1 less set on the smaller lifts', 'Last time felt too hard']);
+  if (c) rows.push(['', 'clock', c.n, 'Time ran out on it last time']);
+  if (off.length) rows.push(['', 'swap', off.length > 1 ? `${off.length} lifts felt off` : `${off[0]} felt off`, `Open ${off.length > 1 ? 'them' : 'it'} to try a swap`]);
+  return learnCard(rows, true);
 }
 // Suggested weight on a routine row. In the plan quiz, your answers stand in for a profile.
 function wHint(x) {
   if (unit(x) !== 'reps' || !x.t) return '';
-  const sg = (view !== 'quiz' && fixTip(x)) || suggest(x, find(x.id), pastOf(x.id), view === 'quiz' && quiz ? quiz : db.profile);
+  const sg = (view !== 'quiz' && fixTip(x)) || coachFor(x, view === 'quiz' && quiz ? quiz : db.profile);
   return sg?.w > 0 ? ` · ${sg.w} lbs` : '';
 }
 
@@ -1141,7 +1177,8 @@ function trySay(a, c) {
   a.ex.forEach((x, i) => { if (x.sets.length) done[a.base ? x.b : i] = { id: x.id, n: x.n, sets: x.sets.length } });
   return fitDay(base, c, { find, why: id => gearNote(id, g), known: id => !!known[id],
     swaps: (id, inUse) => swapAllOptions({ id }, inUse, g).map(o => o.id),
-    weight: (id, t) => (fixTip({ id }) || suggest({ id, t }, find(id), pastOf(id), db.profile))?.w || 0 }, done);
+    per: minPerSet(db.workouts) || 2.5,
+    weight: (id, t) => (fixTip({ id }) || coachFor({ id, t }))?.w || 0 }, done);
 }
 function applySay(a, c) {
   a.loc0 ||= a.loc || defaultLoc();
@@ -1315,9 +1352,15 @@ function runWeek() {
     return { key: k, wd, run: !!rp?.days.includes(wd) && k >= dayKey(rp.at), sport: !!rp?.sport?.includes(wd) || played.has(k), legs: legDays.has(k) || coming.some(legRoutine), past: k < today, today: k === today,
       ran, done: ran.reduce((s, r) => s + r.sec / 60, 0) };
   });
-  const lv = rp ? runLevel(rp, db.runs, now) : { min: 0, light: false, week: 1 }, sun = new Date(start); sun.setDate(sun.getDate() - 1);
+  const top = hrTop(), lv = rp ? runLevel(rp, fairRuns(db.runs, top), now) : { min: 0, light: false, week: 1 }, sun = new Date(start); sun.setDate(sun.getDate() - 1);
   const plan = rp ? planRuns(rp, days, lv, { longest: longestLately(rp, db.runs, now), lastLegs: legDays.has(dayKey(sun)), lastSport: !!rp.sport?.includes(0) || played.has(dayKey(sun)),
     hadLong: days.some(d => d.ran.some(r => r.k === 'long' || r.sec / 60 >= lv.min * 1.3)) }) : days.map(() => null);
+  // Your last run was meant to be easy and your heart rate says it wasn't: the next one says how to fix that.
+  const hot = db.runs[0], next = plan.findIndex((p, n) => p && !days[n].past && !days[n].done);
+  if (next >= 0 && hot && ranHot(hot, top) && now - new Date(hot.start) < 8 * 864e5 && plan[next].k !== 'pick') {
+    const pace = paceOf(hot.sec, hot.mi);
+    plan[next] = { ...plan[next], hot: 1, tag: pace ? `Slower than ${pace} a mile` : 'Slower than last time', why: `Your heart averaged ${hot.hr} last time. That's a hard run, not an easy one.` };
+  }
   return { days, plan, lv, sum: days.reduce((s, d) => s + d.done, 0), goal: days.reduce((s, d, n) => s + (d.done || d.past ? Math.max(d.done, plan[n] && !plan[n].opt ? plan[n].min : 0) : plan[n] && !plan[n].opt ? plan[n].min : 0), 0) };
 }
 const runsAhead = () => { const w = runWeek(); return Object.fromEntries(w.days.map((d, i) => [d, w.plan[i]]).filter(([d, p]) => p && !d.past).map(([d, p]) => [d.key, { n: RUN_KIND[p.k].n, min: p.min }])) };
@@ -1351,7 +1394,8 @@ function hero() {
   return `<section class="hero run">
     <p class="eyebrow">${icon('shoe')}Today's run</p>
     <h2>${RUN_KIND[t.r.k].n}</h2>
-    <p class="meta"><b class="num">${t.r.min} min</b> · ${RUN_KIND[t.r.k].cue}</p>
+    <p class="meta"><b class="num">${t.r.min} min</b> · ${t.r.hot ? esc(t.r.tag) : RUN_KIND[t.r.k].cue}</p>
+    ${t.r.hot ? `<p class="learned">${icon('heart')}<span>${esc(t.r.why)}</span></p>` : ''}
     ${stepsBar(steps)}<p class="run-key">${stepsKey(steps)}</p>
     <button class="btn primary big" data-act="run-go" data-k="${t.r.k}" data-min="${t.r.min}">${icon('play')}Start run</button>
     <div class="hero-two"><button class="btn quiet" data-act="runs">See the week</button><button class="btn quiet" data-act="run-log">Log one instead</button></div>
@@ -1589,8 +1633,9 @@ async function pullWatch() {
     db.runs.unshift({ id: `r${Date.now()}`, start: r0.start, end: it.end, sec: it.sec, k: r0.k, src: 'rep' });
     db.run = null; keepAwake(false);
   }
-  const got = takeWatch(db, watchS.items, plannedKind);
-  if (!it && !got.runs && !got.lifts) return;
+  const got = takeWatch(db, watchS.items, plannedKind), top = hrTop(), higher = top > (db.hrTop || 0);
+  if (higher) db.hrTop = top; // the server forgets old workouts, this number shouldn't
+  if (!it && !got.runs && !got.lifts && !higher) return;
   save();
   if (!sheet.open && (view === 'home' || view === 'history' || view === 'run' && !db.run)) render();
   if (got.runs) toast(it ? 'Your watch finished this run' : 'Run added from your watch');
@@ -2358,9 +2403,11 @@ function nextTime(w) {
     if (top && sg.w === top) return null;
     return { n: x.n, dir: sg.dir, txt: top ? `${top} → ${sg.w} lbs` : `${sg.r} reps` };
   }).filter(Boolean).sort((a, b) => (a.dir === 'up' ? 0 : 1) - (b.dir === 'up' ? 0 : 1));
+  const r = routineOf(w), sets = r && planFor(r).why.sets;
+  if (sets) rows.unshift({ n: sets.all ? 'Sets per lift' : 'Sets on the ones you skip', dir: 'same', txt: sets.now ? `${sets.was ? `${sets.was} → ` : ''}${sets.now}` : 'as many as you did' });
   if (!rows.length) return '';
   return `<h3 class="sheet-h">${icon('up')}Next time</h3><ul class="pr-list next">${rows.map(r =>
-    `<li class="${r.dir}"><b>${esc(r.n)}</b><span class="num">${icon(r.dir)}${r.txt}</span></li>`).join('')}</ul>`;
+    `<li class="${r.dir}"><b>${esc(r.n)}</b><span class="num">${r.dir === 'same' ? '' : icon(r.dir)}${r.txt}</span></li>`).join('')}</ul>`;
 }
 
 // Shown once a workout is saved: what you did, and any new bests.
@@ -2440,14 +2487,15 @@ const act = {
   'new-routine'() { if (sheet.open) sheet.close(); draft = { name: '', days: [], ex: [] }; go('routine') },
   'edit-routine'(b) { draft = structuredClone(db.routines.find(r => r.id === b.dataset.id)); sheet.close(); go('routine') },
   routine(b) {
-    const r = db.routines.find(r => r.id === b.dataset.id);
+    const r = db.routines.find(r => r.id === b.dataset.id), { ex, why } = planFor(r);
     open(`
       <p class="eyebrow">${daysText(r.days)}</p>
       <h2>${esc(r.name)}</h2>
-      <p class="muted">${plural(r.ex.length, 'exercise')} · about ${estMin(r.ex)} min</p>
+      <p class="muted">${plural(r.ex.length, 'exercise')} · about ${estMin(ex)} min</p>
       ${chips(groupsOf(r.ex).slice(0, 4))}
-      ${tuneNote(tuneOf(r))}
-      ${rexList(applyTune(r.ex, tuneOf(r)), false)}
+      ${why.sets ? '' : tuneNote(tuneOf(r))}
+      ${learnCard(learnRows(why, ex))}
+      ${rexList(ex, false)}
       <div class="sheet-foot two">
         <button class="btn secondary big" data-act="edit-routine" data-id="${r.id}">Edit</button>
         <button class="btn primary big" data-act="run" data-id="${r.id}">${icon('play')}Start</button>
@@ -2464,11 +2512,11 @@ const act = {
     if (sheet.open) sheet.close();
     if (runBusy()) return;
     if (db.active) { go('workout'); return toast('Finish this workout first') }
-    const r = db.routines.find(r => r.id === b.dataset.id), n = tuneOf(r);
+    const r = db.routines.find(r => r.id === b.dataset.id), n = tuneOf(r), { ex, why } = planFor(r);
     // Exercises you said felt off the last time you did this routine get a swap suggestion.
     const off = new Set(db.workouts.find(w => sameRoutine(w, r))?.off || []);
-    db.active = { start: new Date().toISOString(), name: r.name, rid: r.id, ...(n ? { tune: n } : {}),
-      ex: applyTune(r.ex, n).map(x => ({ id: x.id, n: x.n, t: x.t, sets: [], ...(off.has(x.id) ? { off: 1 } : {}) })) };
+    db.active = { start: new Date().toISOString(), name: r.name, rid: r.id, ...(n ? { tune: n } : {}), ...(Object.keys(why).length ? { learn: why } : {}),
+      ex: ex.map(x => ({ id: x.id, n: x.n, t: x.t, sets: [], ...(off.has(x.id) ? { off: 1 } : {}) })) };
     carryIn(db.active);
     fixIn(db.active);
     goalIn(db.active);
@@ -2479,6 +2527,16 @@ const act = {
     const d = +b.dataset.d;
     draft.days = draft.days.includes(d) ? draft.days.filter(x => x !== d) : [...draft.days, d];
     render();
+  },
+  // "Undo" on one of Rep's changes: today goes back to the plan. For skipped sets it also starts counting afresh.
+  unlearn(b) {
+    const a = db.active, k = b.dataset.k, l = a.learn?.[k];
+    if (!l) return;
+    for (const x of [...a.ex, ...(a.base || [])]) if (l.add[x.id] && x.t?.s && !isFix(x.id)) x.t = { ...x.t, s: x.t.s + l.add[x.id] };
+    if (k === 'sets' && a.rid) (db.keepSets ||= {})[a.rid] = a.start;
+    delete a.learn[k];
+    if (!Object.keys(a.learn).length) delete a.learn;
+    save(); render(); toast('Back to your plan');
   },
   'rm-rex'(b) { draft.ex.splice(b.dataset.i, 1); render() },
   'mv-rex'(b) { const i = +b.dataset.i; [draft.ex[i - 1], draft.ex[i]] = [draft.ex[i], draft.ex[i - 1]]; render() },
@@ -2603,6 +2661,7 @@ const act = {
       return best && top && top.w > best ? [{ n: x.n, w: top.w }] : [];
     });
     wrapSay(a);
+    learnMark(a);
     fixMark(a);
     a.ex = a.ex.filter(x => x.sets.length).map(({ more, off, p, b, why, carry, skip, ...x }) => (skip ? { ...x, skip } : x));
     for (const k of ['cur', 'rest', 'restTotal', 'base', 'gear', 'loc0', 'cut', 'soreOk']) delete a[k];

@@ -1174,3 +1174,17 @@ body:has(.stage)::before { display: none; }
 #sheet.keys .ai-dock .sheet-foot, #sheet.keys .ai-tiles:not(.slim), #sheet.keys .ai-tiles:not(.slim) + .ai-opts, #sheet.keys .ai-body > .fine { display: none; }
 #sheet.keys .ai-eg { display: grid; }
 @media (prefers-reduced-motion: reduce) { .moves .b { animation: none; opacity: 0; } .ai-msg i { animation: none; } }
+
+/* --- What Rep learned: one row per change, before the first set --- */
+.learn { margin: 0 0 14px; padding: 4px 14px; border-radius: var(--r); background: var(--accent-soft); list-style: none; }
+.learn li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; }
+.learn li + li { border-top: 1px solid var(--line); }
+.learn .ic { width: 20px; height: 20px; flex: none; color: var(--accent-text); }
+.learn span { flex: 1; min-width: 0; }
+.learn b { display: block; font-size: 16px; font-weight: 700; line-height: 1.25; }
+.learn small { display: block; margin-top: 1px; color: var(--text-2); font-size: 14px; line-height: 1.3; }
+.learn .chip-btn { flex: none; background: var(--s2); box-shadow: none; }
+.sheet-in .learn { margin-top: 14px; }
+.learned { position: relative; display: flex; gap: 7px; align-items: flex-start; margin-top: 8px; font-size: 15px; font-weight: 600; line-height: 1.3; }
+.learned .ic { width: 17px; height: 17px; flex: none; margin-top: 1px; color: var(--accent-text); }
+.hero.run .learned .ic { color: var(--run-text); }
