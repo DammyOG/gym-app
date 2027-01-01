@@ -1042,7 +1042,7 @@ body:has(.stage)::before { display: none; }
 .by-hand summary::-webkit-details-marker { display: none; }
 .by-hand .btn { margin-top: 16px; }
 
-@media (max-height: 740px) { .stage { height: 168px; } .eff-row { height: 84px !important; } .set-card .num-in { grid-template-rows: 58px 50px; } }
+@media (max-height: 740px) { .stage { height: 184px; } .eff-row { height: 84px !important; } .set-card .num-in { grid-template-rows: 58px 50px; } }
 
 /* ---------- how hard it felt: seven bars ---------- */
 .eff-now b { display: block; font-size: 27px; font-weight: 760; line-height: 1.1; letter-spacing: -.03em; }
@@ -1172,6 +1172,10 @@ body:has(.stage)::before { display: none; }
 .still { display: flex; align-items: center; gap: 9px; margin-top: 10px; color: var(--text-2); font-size: 15.5px; font-weight: 550; }
 .still .ic { width: 18px; height: 18px; color: var(--accent-text); }
 .case-qs { margin-top: 20px; }
+.stuck-for { display: flex; align-items: baseline; gap: 10px; color: var(--text-2); font-size: 17px; font-weight: 600; }
+.stuck-for b { color: var(--text); font-size: 38px; font-weight: 760; line-height: 1; }
+.stuck-for small { margin-left: 4px; font-size: 17px; }
+.case-chart + :is(.me, .ai-msg) { margin-top: 14px; }
 
 /* typing: the sheet is exactly the part of the screen above the keyboard */
 #sheet.keys { position: fixed; inset: calc(var(--eye-y) + env(safe-area-inset-top) + 8px) 0 auto; margin: 0 auto; max-height: none; height: calc(var(--eye-h) - env(safe-area-inset-top) - 8px); animation: none; }

@@ -1778,7 +1778,7 @@ function stuckBody() {
     <div class="sheet-foot two"><button class="btn secondary big" data-act="stuck-back">Not what I meant</button><button class="btn primary big" data-act="close">OK</button></div></section>`;
   const { hits, clear } = caseOf(s, told), lead = hits.find(h => h.k === stuckS.pick) || hits.find(h => h.k === stuckS.lead) || hits[0], rest = hits.filter(h => h !== lead);
   const f = fixFor(s, hits, find(id), lead.k), hurt = lead.k === 'sore' || !f, seg = (k, q, o) => `<div class="case-q"><span>${q}</span><div class="seg2" role="group" aria-label="${q}">${o.map(([v, l]) => `<button data-act="stuck-told" data-k="${k}" data-v="${v}" aria-pressed="${told[k] === v}">${l}</button>`).join('')}</div></div>`;
-  return `${caseChart(s)}
+  return `<p class="stuck-for"><b class="num">${s.rec.w}<small>lbs</small></b><span>for ${wks(s.days)}</span></p>${caseChart(s)}
     ${stuckS.said ? `<p class="me">${esc(stuckS.said)}</p>` : ''}${aiMsg(msg, stuckS.busy)}
     <section class="case-lead"><small>${lead.k === 'same' && hits.length === 1 ? 'What Rep sees' : 'Most likely'}</small><h3>${esc(lead.t)}</h3>
       ${lead.u && lead.a != null ? `<div class="case-ab"><span><b class="num">${esc(lead.a)}</b></span>${icon('chev')}<span class="to"><b class="num">${esc(lead.b)}</b></span><small>${esc(lead.u)}</small></div>` : ''}
