@@ -826,6 +826,37 @@ body:has(#sheet[open]) { overflow: hidden; }
 .hold-btns .adj { flex: none; min-width: 56px; height: 52px; padding: 0 12px; border-radius: 16px; background: var(--s2); font-family: var(--round); font-size: 16px; font-weight: 650; }
 .hold-note { margin: 0; font-size: 14px; }
 
+/* ---------- the stretch after a workout ---------- */
+.cool-ask { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100dvh - 190px - env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); text-align: center; }
+.cool-ask .eyebrow { margin-top: 18px; }
+.cool-ask .large { margin-top: 8px; text-wrap: balance; }
+.cool-ask > .muted { max-width: 320px; margin-top: 10px; font-size: 17px; text-wrap: balance; }
+.seg.cool-len { grid-template-columns: repeat(3, 1fr); width: 100%; margin-top: 30px; }
+.seg.cool-len button { min-height: 50px; font-size: 17px; }
+.seg.cool-len [aria-pressed=true] { background: var(--text); color: var(--bg); }
+.cool-ask .faces { margin-top: 26px; }
+.cool-ask .face { width: 54px; height: 54px; border-color: var(--bg); }
+.cool-bar { display: flex; gap: 4px; margin-bottom: 16px; }
+.cool-bar i { flex: 1; height: 4px; border-radius: 2px; background: var(--s3); }
+.cool-bar .on, .cool-bar .now { background: var(--accent-line); }
+.cool-bar .now { opacity: .5; }
+.cool-step { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.cool-step .media { width: 100%; max-height: 34dvh; margin: 0; border-radius: var(--r-l); }
+.cool-step .media img { object-fit: cover; }
+.cool-step .media.flip img { scale: -1 1; }
+.cool-step h2 { margin-top: 18px !important; font-size: 31px; font-weight: 780; line-height: 1.06; letter-spacing: -.035em; }
+.cool-step > .muted { max-width: 330px; min-height: 48px; margin-top: 6px; font-size: 17px; text-wrap: balance; }
+.cool-step .hold-ring { width: min(184px, 24dvh); height: min(184px, 24dvh); margin-top: 16px; }
+.cool-step .hold-ring .fg { transition: stroke-dashoffset .25s linear; }
+.cool-step.ready .hold-ring circle { stroke: var(--rest-soft); }
+.cool-step.ready .hold-ring .fg { stroke: var(--rest); }
+.cool-step.ready .hold-txt small { color: var(--rest); }
+.cool-step.paused .hold-txt b { opacity: .5; }
+.cool-side { min-height: 24px; margin-top: 8px; font-size: 17px; font-weight: 700; }
+@media (max-height: 740px) { .cool-step .media { max-height: 25dvh; } .cool-step h2 { margin-top: 12px !important; font-size: 25px; } .cool-step .hold-ring { margin-top: 8px; } }
+#app:has(.cool-foot) { padding-bottom: 130px; }
+.beat.cool .ic { color: var(--accent-text); }
+
 /* ---------- say it: tell Rep what's different today ---------- */
 .hero-two { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .hero-two .btn { padding: 0 6px; font-size: 15px; }

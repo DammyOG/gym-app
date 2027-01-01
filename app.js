@@ -239,7 +239,8 @@ function toast(msg, kind = '') {
 
 // --- what Rep learned from your last workouts (learn.js) ---
 // planFor(r) = the routine as you'd do it today; why lands in db.active.learn, so the note can show it and take it back.
-const soccerLog = () => db.watch.filter(w => w.t === 'soccer'); // what you deleted in History doesn't count
+// Also what the watch sent before this phone last saved. What you deleted in History doesn't count.
+const soccerLog = () => [...db.watch, ...watchS.items.filter(i => !db.gone?.['a:w' + i.id])].filter(i => i.t === 'soccer');
 const hrTop = () => topRate(soccerLog(), db.runs, db.hrTop);
 const agoText = t => { const d = Math.round((new Date(dayKey(Date.now()) + 'T12:00') - new Date(dayKey(t) + 'T12:00')) / 864e5); return d < 1 ? 'today' : d === 1 ? 'yesterday' : `on ${longDay(new Date(t).getDay())}` };
 const planFor = r => planDay(applyTune(r.ex, tuneOf(r)), { find, past: db.workouts.filter(w => sameRoutine(w, r)), lastOf: lastTime, keep: db.keepSets?.[r.id],
@@ -601,6 +602,7 @@ function history() {
       <div><b class="num">${setCount(w)}</b><small>sets</small></div>
       <div><b class="num">${fmtNum(volume(w))}</b><small>lbs moved</small></div>
     </div>
+    ${coolLine(w)}
     ${beatLine(w)}
     ${pexList(w)}
     ${w.src === 'watch' ? `<button class="btn quiet" data-act="sets-edit" data-id="${esc(w.start)}">Edit sets</button>` : ''}
@@ -1616,6 +1618,122 @@ document.addEventListener('input', e => {
   if (f?.id === 'runf' && (e.target.name === 't' || e.target.name === 'mi')) document.getElementById('runpace').textContent = runPaceTxt(secOf(f.elements.t.value), parseFloat(f.elements.mi.value.replace(',', '.')));
 });
 
+// --- the stretch after a workout ---
+// Offered once, when a workout is saved. Skipping it, or any part of it, is final: nothing asks again. It never becomes part of the
+// workout's sets, time or weights; the workout only keeps w.cool, the minutes stretched.
+// coolS: { w: the workout's start, prs, done: for its summary, min, at: last touched } and once started { steps, i, ph: 'ready' | 'hold',
+// until: when this phase ends, left: what was left when paused, used: ms stretched so far }.
+// Kept on this phone only, so iOS closing Rep halfway doesn't lose it.
+let coolS = (() => { try { return JSON.parse(localStorage.getItem('rep-cool')) } catch { return null } })();
+if (view === 'home' && coolOn()) view = 'cool';
+function keepCool() {
+  if (coolS) coolS.at = Date.now();
+  try { if (coolS) localStorage.setItem('rep-cool', JSON.stringify(coolS)); else localStorage.removeItem('rep-cool') } catch {}
+}
+function coolFor() { return db.workouts.find(w => w.start === coolS?.w) }
+// Left alone for half an hour, it's over.
+function coolOn() {
+  if (coolS && (!coolFor() || Date.now() - coolS.at > 30 * 6e4)) { coolS = null; keepCool() }
+  return !!coolS;
+}
+const coolMin = () => (COOL_MINS.includes(db.coolMin) ? db.coolMin : 7);
+function coolMoves() {
+  const w = coolFor();
+  return coolPlan({ muscles: trained(w.ex, find), min: coolMin(), sore: w.say?.sore || [], done: w.ex.map(x => x.id), turn: db.workouts.filter(o => o.cool).length });
+}
+const movePic = (m, attrs) => m.p.map((p, j) => pic(`${m.img}/${p}.jpg`, `${attrs}${j ? ' class="b"' : ''}`)).join('');
+const coolLine = w => (w.cool ? `<p class="beat cool">${icon('check')}<span>Stretched for ${w.cool} min</span></p>` : '');
+
+function coolView() {
+  if (coolS.steps) return coolStep();
+  const w = coolFor(), ks = coolMoves(), ms = trained(w.ex, find).filter(m => ks.some(k => MOVES[k].m?.includes(m))).slice(0, 3);
+  return `<section class="cool-ask">
+      <div class="win-badge">${icon('check')}</div>
+      <p class="eyebrow">${esc(w.name || 'Workout')} saved</p>
+      <h1 class="large">Stretch while you're warm</h1>
+      <p class="muted">${ms.length ? `For your ${nameList(ms)}, plus hips and posture.` : 'For your whole body, plus hips and posture.'}</p>
+      <div class="seg cool-len" role="group" aria-label="How long">${COOL_MINS.map(m => `<button data-act="cool-min" data-v="${m}" aria-pressed="${m === coolMin()}">${m} min</button>`).join('')}</div>
+      <div class="faces">${ks.slice(0, 6).map(k => `<span class="face">${pic(`${MOVES[k].img}/${MOVES[k].p.at(-1)}.jpg`, 'alt=""')}</span>`).join('')}${ks.length > 6 ? `<span class="face more">+${ks.length - 6}</span>` : ''}</div>
+    </section>
+    <div class="foot-bar cool-foot"><button class="btn primary big" data-act="cool-go">${icon('play')}Start stretching</button><button class="btn quiet" data-act="cool-skip">Skip</button></div>`;
+}
+const coolLeft = () => Math.max(0, coolS.left ?? coolS.until - Date.now());
+function coolStep() {
+  const { steps, i, ph } = coolS, s = steps[i], m = MOVES[s.k], ks = [...new Set(steps.map(x => x.k))], n = ks.indexOf(s.k), all = (ph === 'ready' ? s.ready : s.sec) * 1000;
+  return `<header class="bar"><button class="txt" data-act="cool-end">End</button>
+      <div class="ttl"><span class="steps-txt num">${n + 1} of ${ks.length}</span></div><span></span></header>
+    <div class="cool-bar" aria-hidden="true">${ks.map((_, j) => `<i${j < n ? ' class="on"' : j === n ? ' class="now"' : ''}></i>`).join('')}</div>
+    <section class="cool-step ${ph}${coolS.left != null ? ' paused' : ''}">
+      <div class="media${s.side === 'Other' ? ' flip' : ''}">${movePic(m, `alt="${esc(m.n)}"`)}</div>
+      <h2>${esc(m.n)}</h2>
+      <p class="muted">${esc(m.cue)}</p>
+      <div class="hold-ring" role="timer" aria-label="Time left"><svg viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="70"/>
+        <circle id="coolring" class="fg" cx="80" cy="80" r="70" stroke-dasharray="${HRING}" stroke-dashoffset="${HRING * (1 - coolLeft() / all)}"/></svg>
+        <div class="hold-txt"><small>${coolS.left != null ? 'Paused' : ph === 'ready' ? 'Get ready' : m.p.length > 1 ? 'Go' : 'Hold'}</small><b id="coolnum" class="num">${Math.ceil(coolLeft() / 1000)}</b></div></div>
+      <p class="cool-side">${s.side ? `${s.side} side` : ''}</p>
+    </section>
+    <div class="foot-bar two"><button class="btn secondary big" data-act="cool-next">Skip</button>
+      <button class="btn ${coolS.left != null ? 'primary' : 'secondary'} big" data-act="cool-pause">${icon(coolS.left != null ? 'play' : 'pause')}${coolS.left != null ? 'Resume' : 'Pause'}</button></div>`;
+}
+// Time spent in the phase so far, kept when it ends or is skipped.
+function coolUse() {
+  const s = coolS.steps[coolS.i];
+  coolS.used += Math.max(0, (coolS.ph === 'ready' ? s.ready : s.sec) * 1000 - coolLeft());
+}
+function coolTo(i, ph = 'ready') {
+  const s = coolS.steps[i];
+  if (!s) return coolDone();
+  // From now, not from when the last one ran out: if the phone was away, the next move waits for you.
+  Object.assign(coolS, { i, ph, until: Date.now() + (ph === 'ready' ? s.ready : s.sec) * 1000 });
+  delete coolS.left;
+  keepCool(); render();
+}
+function coolTick() {
+  if (!coolS?.steps || view !== 'cool' || coolS.left != null || document.hidden) return;
+  const left = coolLeft(), s = coolS.steps[coolS.i];
+  if (!left) {
+    coolUse(); beep(); navigator.vibrate?.(200);
+    return coolS.ph === 'ready' ? coolTo(coolS.i, 'hold') : coolTo(coolS.i + 1);
+  }
+  const num = document.getElementById('coolnum');
+  if (!num) return;
+  num.textContent = Math.ceil(left / 1000);
+  document.getElementById('coolring').setAttribute('stroke-dashoffset', HRING * (1 - left / ((coolS.ph === 'ready' ? s.ready : s.sec) * 1000)));
+}
+// Finished, ended early or skipped: on to the workout's summary, and it's never offered again.
+function coolDone() {
+  const { prs, done, used } = coolS, w = coolFor(), min = Math.round((used || 0) / 6e4);
+  coolS = null; keepCool(); keepAwake(false);
+  if (w && min) { w.cool = min; save() }
+  go('home');
+  if (!w) return;
+  ciAt = w.start;
+  summary(w, prs, done);
+}
+const coolActs = {
+  'cool-min'(b) { db.coolMin = +b.dataset.v; save(); render() },
+  'cool-go'() {
+    try { audio ||= new AudioContext(); audio.resume() } catch {}
+    Object.assign(coolS, { steps: coolSteps(coolMoves()), used: 0 });
+    keepAwake(true); coolTo(0); scrollTo(0, 0);
+  },
+  'cool-pause'() {
+    if (coolS.left != null) { coolS.until = Date.now() + coolS.left; delete coolS.left; try { audio ||= new AudioContext(); audio.resume() } catch {} }
+    else coolS.left = coolLeft();
+    keepAwake(coolS.left == null); keepCool(); render();
+  },
+  'cool-next'() { // past both sides of this move
+    coolUse();
+    const { steps, i } = coolS;
+    let j = i + 1;
+    while (steps[j]?.k === steps[i].k) j++;
+    coolTo(j); if (coolS) keepAwake(true);
+  },
+  'cool-end'() { coolUse(); coolDone() },
+  'cool-skip'() { coolDone() },
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && coolS?.steps && coolS.left == null) { wake = null; keepAwake(true) } });
+
 // --- Apple Watch ---
 // A shortcut on the phone sends what the watch recorded to the sync server (server/watch.mjs, WATCH.md); this part fetches it,
 // lets watch.js match it to your runs and lifts, and holds the setup steps. watchS is this device's last answer from the server.
@@ -2270,10 +2388,10 @@ function suggBlock() {
 }
 
 function render() {
-  if (view === 'run' && !db.run) view = 'home'; // finished on another device
+  if (view === 'run' && !db.run || view === 'cool' && !coolFor()) view = 'home'; // finished or deleted on another device
   if (view === 'sets' && !setsD) view = 'history';
   app.dataset.view = view;
-  app.innerHTML = { home, run: runView, workout, picker, routine, history, sets: setsView, quiz: quizView }[view]();
+  app.innerHTML = { home, run: runView, cool: coolView, workout, picker, routine, history, sets: setsView, quiz: quizView }[view]();
   const strip = document.getElementById('strip');
   if (strip) strip.scrollLeft = strip.querySelector('[aria-pressed=true]')?.parentElement.offsetLeft || strip.scrollWidth;
   if (view === 'picker') watchMore();
@@ -2529,6 +2647,7 @@ function summary(w, prs, done) {
       <div><b class="num">${setCount(w)}</b><small>sets</small></div>
       <div><b class="num">${fmtNum(volume(w))}</b><small>lbs moved</small></div>
     </div>
+    ${coolLine(w)}
     ${done ? fixDone(done) : ''}
     ${isStretchDay(w) ? '' : `<div id="checkin">${checkin(w)}</div>
     <div id="nexttime">${nextTime(w)}</div>`}
@@ -2587,6 +2706,7 @@ const act = {
   back() { const to = pickFor; pickFor = null; picked = []; go(to) },
   home() { go('home') },
   ...runActs,
+  ...coolActs,
   ...watchActs,
   ...watchOnlyActs,
   settings() { settings() },
@@ -2760,7 +2880,7 @@ const act = {
     if (setCount(db.active) && !await ask('Discard this workout?', "Its sets won't be saved.", 'Discard workout')) return;
     db.active = null; save(); go('home');
   },
-  async finish() {
+  async finish(b, hurt) {
     const a = db.active;
     if (!setCount(a)) return act.discard();
     const left = a.ex.filter(x => !isDone(x)).length;
@@ -2780,6 +2900,8 @@ const act = {
     takeWatch(db, watchS.items, plannedKind); // your watch may have sent this one before you finished it here
     save();
     const done = fixEnd();
+    // Not after a stretch session, and not when pain ended the workout.
+    if (!isStretchDay(a) && !hurt) { coolS = { w: a.start, prs, done }; keepCool(); return go('cool') }
     ciAt = a.start;
     go('home'); summary(a, prs, done);
   },
@@ -2957,7 +3079,7 @@ const act = {
   'say-end'() {
     const a = db.active;
     a.say = { ...sayS.c, sore: [...new Set([...sayS.c.sore, ...sayS.hit])] };
-    sheet.close(); act.finish();
+    sheet.close(); act.finish(null, true);
   },
   'sore-yes'(b) { const a = db.active, c = a.say || emptySay(); applySay(a, { ...c, sore: [...new Set([...c.sore, b.dataset.j])] }); save(); render(); toast('Workout changed') },
   'sore-no'(b) { delete db.sore[b.dataset.j]; save(); render(); toast('Good to hear') },
@@ -3094,6 +3216,7 @@ document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.targ
 
 setInterval(holdTick, 250);
 setInterval(runTick, 500);
+setInterval(coolTick, 250);
 setInterval(() => {
   const a = db.active, el = document.getElementById('elapsed');
   if (!a) return;
